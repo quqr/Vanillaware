@@ -30,6 +30,9 @@ import {
   type LayerFilter,
 } from "../../lib/sceneDraw";
 
+/** UVs for the untextured quads: the 1x1 white texture, tinted to the layer colour. */
+const FLAT_UVS = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
+
 interface Playhead {
   skeletonIndex: number;
   bones: BoneState[];
@@ -240,16 +243,21 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
     for (const item of resolved.layers) {
       const layer = item.layer;
       if (!layerVisible(layer, filter)) continue;
-      const texture = layer.texId === null ? null : texturesRef.current.get(layer.texId);
-      if (!texture || layer.src === null) {
-        if (layer.texId !== null) ensureTexture(scene.mbsPath, layer.texId);
+      // `s4.flags & 4` drops the texture binding but the layer is still
+      // submitted (`0x700057e238` jumps straight to the colour path), so it is
+      // a solid quad filled with the layer colour, not a hidden layer.
+      const flat = layer.texId === null;
+      const texture = flat ? Texture.WHITE : texturesRef.current.get(layer.texId ?? -1);
+      if (!texture) {
+        ensureTexture(scene.mbsPath, layer.texId as number);
         continue;
       }
+      if (!flat && layer.src === null) continue;
       const frameTint = optionsRef.current.applyTint ? parseColor(item.color) : NO_TINT;
       const tint: Tint = layer.fog?.[0] ? multiplyTint(frameTint, parseColor(layer.fog[0])) : frameTint;
       renderLayers.push({
         positions: positionsOf(layer.dst, item.matrix),
-        uvs: srcUvs(layer.src, texture.width, texture.height),
+        uvs: flat ? FLAT_UVS : srcUvs(layer.src as number[], texture.width, texture.height),
         texture,
         tint: tint.tint,
         alpha: tint.alpha,
@@ -733,7 +741,7 @@ function LayerRow({
   return (
     <div
       className={`flex items-center gap-1.5 border-b border-base-300 px-1 py-0.5 font-mono text-[11px] text-base-content/80 ${
-        visible && layer.texId !== null ? "" : "opacity-40"
+        visible ? "" : "opacity-40"
       }`}
     >
       <input
