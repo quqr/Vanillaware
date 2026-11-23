@@ -42,6 +42,13 @@ pub fn build(bytes: &[u8]) -> DocArena {
         exact,
         Some(format!("{count} % {GROUP_SIZE} = {}", count % GROUP_SIZE)),
     );
+    let expected = crate::field::GRID_COLUMNS * crate::field::GRID_ROWS;
+    builder.check(
+        "ucb.size",
+        "the cell count equals the 2199 × 1311 world grid",
+        count == expected,
+        Some(format!("{count} / {expected}")),
+    );
 
     let mut index_ok = 0usize;
     let mut group_ok = 0usize;

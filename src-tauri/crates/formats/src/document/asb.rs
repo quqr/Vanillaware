@@ -738,16 +738,12 @@ fn build_doc(module: &Module, file_len: usize, parsed_end: usize) -> DocArena {
     if module.functions.len() > MAX_ITEMS as usize || module.global_funcs.len() > MAX_ITEMS as usize
     {
         builder.truncate();
-        builder.check(
-            "asb.limit",
-            "document tree lists at most the first functions",
-            false,
-            Some(format!(
-                "{} functions / {} global functions; the asm viewer still shows all",
-                module.functions.len(),
-                module.global_funcs.len()
-            )),
-        );
+        builder.warn(format!(
+            "document tree lists the first {} of {} functions / {} global functions; the asm viewer still shows all",
+            MAX_ITEMS,
+            module.functions.len(),
+            module.global_funcs.len()
+        ));
     }
 
     let binds = builder.array(

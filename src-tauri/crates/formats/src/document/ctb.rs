@@ -34,6 +34,9 @@ pub fn build(bytes: &[u8]) -> DocArena {
         builder.field(header, &format!("off{index}"), format!("0x{offset:x}"));
     }
 
+    let mut previous_end = 0u64;
+    let mut contiguous = true;
+    let mut furthest = 0u64;
     for index in 0..7 {
         let count = counts[index];
         let offset = offsets[index];
@@ -50,6 +53,13 @@ pub fn build(bytes: &[u8]) -> DocArena {
         );
         if !size_ok {
             builder.warn(format!("{name} range out of bounds"));
+        }
+        if offset != 0 && index > 0 {
+            contiguous &= offset == previous_end;
+        }
+        if offset != 0 {
+            previous_end = end;
+            furthest = furthest.max(end);
         }
 
         match index {
@@ -72,6 +82,19 @@ pub fn build(bytes: &[u8]) -> DocArena {
             _ => {}
         }
     }
+
+    builder.check(
+        "ctb.contiguous",
+        "every section starts where the previous one ends",
+        contiguous,
+        None,
+    );
+    builder.check(
+        "ctb.closed",
+        "the last section ends at the file length",
+        furthest == bytes.len() as u64,
+        Some(format!("{furthest:#x} / {:#x}", bytes.len())),
+    );
 
     builder.finish()
 }

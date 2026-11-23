@@ -1142,6 +1142,7 @@ dependencies = [
 name = "formats"
 version = "0.1.0"
 dependencies = [
+ "catalog",
  "encoding_rs",
  "flate2",
  "image",

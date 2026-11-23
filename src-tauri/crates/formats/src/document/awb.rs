@@ -21,6 +21,9 @@ pub struct Afs2 {
     pub entries: Vec<Entry>,
     pub data_start: usize,
     pub id_width: usize,
+    /// A bank whose payload lives somewhere else: the descriptor is present but
+    /// `declared_total` describes the original stream, not the bytes shipped.
+    pub streamed: bool,
 }
 
 pub fn parse(bytes: &[u8], at: usize) -> Option<Afs2> {
@@ -40,7 +43,19 @@ fn parse_with(bytes: &[u8], at: usize, id_width: usize) -> Option<Afs2> {
     let ids_at = at + HEADER;
     let offsets_at = ids_at + count * id_width;
     let total_at = offsets_at + count * 4;
-    rdr::u32_at(bytes, total_at)?;
+    let declared_total = rdr::u32_at(bytes, total_at)? as usize;
+    let data_start = total_at + 4;
+    if data_start > bytes.len() || declared_total < data_start - at {
+        return None;
+    }
+    let available = bytes.len() - at;
+    let streamed = declared_total > available;
+    if at == 0 && declared_total != bytes.len() {
+        return None;
+    }
+    if streamed && at == 0 {
+        return None;
+    }
 
     let mut entries = Vec::with_capacity(count);
     for index in 0..count {
@@ -51,7 +66,7 @@ fn parse_with(bytes: &[u8], at: usize, id_width: usize) -> Option<Afs2> {
         };
         let offset = rdr::u32_at(bytes, offsets_at + index * 4)? as usize;
         let next = rdr::u32_at(bytes, offsets_at + (index + 1) * 4)? as usize;
-        if next < offset || next > bytes.len() {
+        if next < offset || next > declared_total {
             return None;
         }
         entries.push(Entry {
@@ -61,22 +76,18 @@ fn parse_with(bytes: &[u8], at: usize, id_width: usize) -> Option<Afs2> {
         });
     }
 
-    let declared_total = rdr::u32_at(bytes, total_at)?;
-    let data_start = total_at + 4;
-    if entries.first().map(|entry| entry.offset) != Some(data_start) {
-        return None;
-    }
-    if declared_total as usize != bytes.len() {
+    if entries.first().map(|entry| entry.offset) != Some(data_start - at) {
         return None;
     }
 
     Some(Afs2 {
         version,
         stride,
-        declared_total,
+        declared_total: declared_total as u32,
         entries,
         data_start,
         id_width,
+        streamed,
     })
 }
 
@@ -135,9 +146,9 @@ pub fn build(bytes: &[u8], title: &str) -> DocArena {
     );
     builder.check(
         "awb.eof",
-        "last entry ends at the file length",
-        last_end == bytes.len(),
-        Some(format!("{last_end:#x} / {:#x}", bytes.len())),
+        "last entry ends at the declared total",
+        last_end == afs2.declared_total as usize,
+        Some(format!("{last_end:#x} / {:#x}", afs2.declared_total)),
     );
     builder.check(
         "awb.payload",

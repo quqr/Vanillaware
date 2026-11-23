@@ -20,12 +20,50 @@ pub fn build(bytes: &[u8], title: &str) -> DocArena {
             match awb::parse(bytes, at) {
                 Some(bank) => {
                     builder.field(group, "entries", bank.entries.len().to_string());
-                    builder.field(group, "bytes", bytes.len().saturating_sub(at).to_string());
+                    builder.field(group, "bytes", bank.declared_total.to_string());
+                    builder.field(
+                        group,
+                        "dataStart",
+                        format!("0x{:x}", bank.data_start.saturating_sub(at)),
+                    );
+                    let end = at + bank.declared_total as usize;
+                    builder.field(group, "end", format!("0x{end:x}"));
+                    builder.field(
+                        group,
+                        "payload",
+                        if bank.streamed {
+                            format!(
+                                "streamed: {} of {} bytes are in this file",
+                                bytes.len().saturating_sub(at),
+                                bank.declared_total
+                            )
+                        } else {
+                            format!("inline: {} bytes", bank.declared_total)
+                        },
+                    );
+                    builder.field(
+                        group,
+                        "trailing",
+                        bytes.len().saturating_sub(end).to_string(),
+                    );
                     builder.check(
                         "acb.bank",
                         "AFS2 starts after the table area",
                         bank_at.unwrap_or(0) > 0,
                         Some(format!("@{at:#x}")),
+                    );
+                    let tiled = bank.entries.last().is_some_and(|entry| {
+                        entry.offset + entry.size == bank.declared_total as usize
+                    });
+                    builder.check(
+                        "acb.bankClosed",
+                        "the AFS2 descriptor closes inside the file and its entries tile the declared total",
+                        bank.data_start + 4 <= bytes.len() && tiled,
+                        Some(if bank.streamed {
+                            format!("streamed, {end:#x} > {:#x}", bytes.len())
+                        } else {
+                            format!("{end:#x} / {:#x}", bytes.len())
+                        }),
                     );
                 }
                 None => {
