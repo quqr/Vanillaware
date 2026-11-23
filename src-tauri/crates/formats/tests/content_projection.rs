@@ -182,3 +182,116 @@ fn otm_leads_with_the_resource_it_builds() {
     assert_eq!(payload.rows.len(), 4);
     assert_eq!(payload.rows[0][1], "0x00010000");
 }
+
+fn mpd_bytes(panels: &[(u16, [(f32, f32); 4])]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"MPD\0");
+    bytes.extend_from_slice(&((panels.len() as u32) * 0xa0).to_le_bytes());
+    bytes.extend_from_slice(&0x20u32.to_le_bytes());
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&(panels.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    for (page, corners) in panels {
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&page.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        for (index, corner) in corners.iter().enumerate() {
+            bytes.extend_from_slice(&corner.0.to_le_bytes());
+            bytes.extend_from_slice(&corner.1.to_le_bytes());
+            bytes.extend_from_slice(&0f32.to_le_bytes());
+            bytes.extend_from_slice(&0xffff_ffffu32.to_le_bytes());
+            bytes.extend_from_slice(&(index as f32 * 0.25).to_le_bytes());
+            bytes.extend_from_slice(&(index as f32 * 0.125).to_le_bytes());
+        }
+        let mut name = [0u8; 0x38];
+        name[..1].copy_from_slice(b"7");
+        bytes.extend_from_slice(&name);
+    }
+    bytes
+}
+
+#[test]
+fn mpd_draws_the_panels_instead_of_dumping_words() {
+    let panels = [
+        (
+            0u16,
+            [
+                (-128.0f32, -128.0f32),
+                (128.0, -128.0),
+                (128.0, 128.0),
+                (-128.0, 128.0),
+            ],
+        ),
+        (
+            2u16,
+            [(128.0, 0.0), (384.0, 0.0), (384.0, 128.0), (128.0, 128.0)],
+        ),
+    ];
+    let bytes = mpd_bytes(&panels);
+    let projection = project(&bytes, "mpd").expect("mpd must expose a content view");
+    assert!(projection
+        .note
+        .as_deref()
+        .unwrap_or("")
+        .contains("2 panels"));
+    let layout = projection.color.expect("must draw the panel layout");
+    assert!(layout.width >= 3 && layout.height >= 3);
+    let pages = projection
+        .sections
+        .iter()
+        .find(|section| section.title == "Pages")
+        .expect("pages section");
+    assert_eq!(pages.rows.len(), 2);
+    let records = projection
+        .sections
+        .iter()
+        .find(|section| section.title == "Panels")
+        .expect("panels section");
+    assert_eq!(records.columns[1], "page");
+    assert_eq!(records.rows.len(), 2);
+    assert!(records.rows[1][4].starts_with("(128, 0)"));
+}
+
+#[test]
+fn fsb_maps_the_chunk_layout() {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"HEAD");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&16f32.to_le_bytes());
+    bytes.extend_from_slice(b"DATA");
+    bytes.extend_from_slice(&24u32.to_le_bytes());
+    bytes.extend_from_slice(&[7u8; 16]);
+
+    let projection = project(&bytes, "fsb").expect("fsb must expose a content view");
+    let chunks = projection
+        .sections
+        .iter()
+        .find(|section| section.title == "Chunks")
+        .expect("chunks section");
+    assert_eq!(chunks.rows.len(), 2);
+    let layout = projection.color.expect("must draw the file layout");
+    assert_eq!(layout.width, 720);
+    assert!(layout.legend.contains("HEAD"));
+}
+
+#[test]
+fn mpd_switches_to_the_atlas_when_every_panel_shares_one_rect() {
+    let quad = [
+        (-128.0f32, -128.0f32),
+        (128.0, -128.0),
+        (128.0, 128.0),
+        (-128.0, 128.0),
+    ];
+    let panels: Vec<(u16, [(f32, f32); 4])> =
+        (0..8).map(|index| ((index % 2) as u16, quad)).collect();
+    let projection = project(&mpd_bytes(&panels), "mpd").expect("mpd view");
+    let layout = projection.color.expect("must draw something");
+    assert!(
+        layout.legend.starts_with("Atlas usage"),
+        "one repeated rectangle must fall back to the atlas, got: {}",
+        layout.legend
+    );
+}
