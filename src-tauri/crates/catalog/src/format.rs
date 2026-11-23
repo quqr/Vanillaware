@@ -155,7 +155,7 @@ pub const FORMATS: &[Format] = &[
         ext: "otm",
         kind: Kind::Grid,
         label: "OTM",
-        viewers: GRAPH_DOC_HEX,
+        viewers: &["content", "graph", "doc", "hex"],
         has_thumb: false,
     },
     Format {

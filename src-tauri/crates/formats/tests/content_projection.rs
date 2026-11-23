@@ -151,3 +151,27 @@ fn ufb_picks_a_mask_and_lists_resources() {
     assert_eq!(listed.rows.len(), 2);
     assert_eq!(listed.rows[0][0], "FieldBG/AC00_00P.MBS");
 }
+
+#[test]
+fn otm_leads_with_the_resource_it_builds() {
+    let mut bytes = vec![0u8; 0x78 + 16];
+    bytes[..4].copy_from_slice(b"OTBM");
+    bytes[4..8].copy_from_slice(&16u32.to_le_bytes());
+    bytes[8..12].copy_from_slice(&0x78u32.to_le_bytes());
+    bytes[0x10..0x1b].copy_from_slice(b"ARMORIA.MBS");
+    bytes[0x54..0x56].copy_from_slice(&6u16.to_le_bytes());
+    bytes[0x56..0x58].copy_from_slice(&274u16.to_le_bytes());
+    bytes[0x78..0x7c].copy_from_slice(&0x1_0000u32.to_le_bytes());
+
+    let projection = project(&bytes, "otm").expect("otm must expose a content view");
+    assert!(projection.note.as_deref().unwrap_or("").contains("ARMORIA.MBS"));
+    let header = &projection.sections[0];
+    assert!(header.rows.iter().any(|row| row[1] == "OTBM"));
+    let params = &projection.sections[1];
+    assert_eq!(params.columns, vec!["offset".to_string(), "u16".to_string()]);
+    assert!(params.rows.iter().any(|row| row[1] == "274"));
+    let payload = projection.sections.last().expect("payload section");
+    assert_eq!(payload.columns.len(), 4);
+    assert_eq!(payload.rows.len(), 4);
+    assert_eq!(payload.rows[0][1], "0x00010000");
+}

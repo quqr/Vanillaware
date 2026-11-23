@@ -100,6 +100,7 @@ pub fn project(bytes: &[u8], ext: &str) -> Option<Projection> {
         "oeb" => Some(oeb(bytes)),
         "orb" => Some(orb(bytes)),
         "bst" => Some(bst(bytes)),
+        "otm" => Some(otm(bytes)),
         _ => None,
     }
 }
@@ -566,6 +567,70 @@ fn scale(value: f32, low: f32, high: f32, size: usize) -> usize {
     }
     let ratio = ((value - low) / (high - low)).clamp(0.0, 1.0);
     ((1.0 - ratio) * (size - 1) as f32) as usize
+}
+
+
+/// OTM is a 0x78 byte header plus a payload: `magic "OTBM"`, `+0x04` payload
+/// size, `+0x08` header size (always 0x78), a 64 byte resource name at `+0x10`
+/// and a handful of `u16` fields at `+0x54`. The name points at the `.mbs` or
+/// `.fsb` the object is built from, so the projection leads with it.
+fn otm(bytes: &[u8]) -> Projection {
+    let size = bytes.len();
+    let payload = rdr::u32_at(bytes, 4).unwrap_or(0) as usize;
+    let header = rdr::u32_at(bytes, 8).unwrap_or(0) as usize;
+
+    let name_bytes = bytes.get(0x10..0x50).unwrap_or(&[]);
+    let end = name_bytes
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(name_bytes.len());
+    let name = String::from_utf8_lossy(&name_bytes[..end]).trim().to_string();
+
+    let mut out = Projection::new("OTM object template");
+    out.note = Some(format!(
+        "{} / header {header:#x} / payload {payload} B / file {size} B",
+        if name.is_empty() { "unnamed" } else { &name }
+    ));
+
+    let mut head = Vec::new();
+    for offset in [0x00usize, 0x04, 0x08, 0x0c] {
+        let value = rdr::u32_at(bytes, offset).unwrap_or(0);
+        head.push(vec![format!("+{offset:#04x}"), format!("0x{value:08x}"), value.to_string()]);
+    }
+    let magic = bytes.get(..4).map(|raw| String::from_utf8_lossy(raw).to_string()).unwrap_or_default();
+    head.push(vec!["magic".to_string(), magic, String::new()]);
+    out.sections.push(Section::new("Header", &["offset", "value", "dec"], head, 5));
+
+    let params: Vec<Vec<String>> = (0..(0x78usize.saturating_sub(0x54)) / 2)
+        .map(|index| {
+            let at = 0x54 + index * 2;
+            let value = rdr::u16_at(bytes, at).unwrap_or(0);
+            vec![format!("+{at:#04x}"), value.to_string()]
+        })
+        .collect();
+    let total = params.len() as u64;
+    out.sections
+        .push(Section::new("Parameters", &["offset", "u16"], params, total));
+
+    let start = header.max(0x78);
+    let body = bytes.get(start..).unwrap_or(&[]);
+    let words = body.len() / 4;
+    let rows: Vec<Vec<String>> = (0..words)
+        .map(|index| {
+            let value = rdr::u32_at(body, index * 4).unwrap_or(0);
+            let float = rdr::f32_at(body, index * 4).unwrap_or(0.0);
+            vec![
+                index.to_string(),
+                format!("0x{value:08x}"),
+                value.to_string(),
+                if float.is_finite() { format!("{float:.3}") } else { "-".to_string() },
+            ]
+        })
+        .collect();
+    let total = rows.len() as u64;
+    out.sections
+        .push(Section::new("Payload", &["#", "hex", "u32", "f32"], rows, total));
+    out
 }
 
 fn orb(bytes: &[u8]) -> Projection {
