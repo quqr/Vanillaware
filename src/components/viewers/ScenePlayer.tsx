@@ -659,6 +659,10 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
               <LayerRow key={index} index={index} layer={layer} filter={filter} onToggle={toggleLayer} />
             ))}
           </div>
+
+          <div className="mt-1 font-mono text-[10px] leading-tight text-base-content/40">
+            {t("scene.layerHint")}
+          </div>
           <div className="mt-2 border-t border-base-300 pt-1.5">
             <ToggleRow label={t("scene.hitbox")} checked={showHitbox} onChange={setShowHitbox} />
             <ToggleRow label={t("scene.outline")} checked={showOutline} onChange={setShowOutline} />

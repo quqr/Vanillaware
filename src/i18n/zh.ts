@@ -191,6 +191,7 @@ export const zh: Record<MsgKey, string> = {
   "scene.noAttributes": "没有图层带属性位",
   "scene.attributeHint": "勾选的位视为对象已具备，带该位的图层会被跳过",
   "scene.showEverything": "全部显示",
+  "scene.layerHint": "b>0 与 COLOR_ 由运行期材质与调色板提供，预览按 normal 混合、不染色处理",
 
   "audio.noSamples": "没有解码出样本",
   "audio.play": "播放",

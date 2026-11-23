@@ -52,6 +52,7 @@ fn coverage_of_the_closed_file() {
 
     let (mut s4_total, mut s4_color, mut s4_attr, mut s4_flags) =
         (0usize, 0usize, 0usize, [0usize; 8]);
+    let mut s4_blend: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
     let (mut s5_total, mut s5_bits) = (0usize, 0usize);
     let (mut s6_total, mut s6_flags) = (0usize, 0usize);
     let (mut s3_total, mut s3_xyz) = (0usize, 0usize);
@@ -70,6 +71,7 @@ fn coverage_of_the_closed_file() {
             if hexdec(&rec.attr) > 0 {
                 s4_attr += 1;
             }
+            *s4_blend.entry(rec.blend).or_insert(0) += 1;
             let flags = hexdec(&rec.bits);
             for bit in 0..8 {
                 if flags & (1 << bit) != 0 {
@@ -111,6 +113,9 @@ fn coverage_of_the_closed_file() {
 
     println!("files {}", files.len());
     println!("s4 {s4_total}: color>0 {s4_color}, attr>0 {s4_attr}");
+    let mut blends: Vec<_> = s4_blend.into_iter().collect();
+    blends.sort_by_key(|(id, _)| *id);
+    println!("s4 blend ids: {blends:?}");
     println!("  s4 flag bits (0..7): {s4_flags:?}");
     println!("s5 {s5_total}: bits!=0 {s5_bits}");
     println!("s6 {s6_total}: flags!=0 {s6_flags}");

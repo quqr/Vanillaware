@@ -191,6 +191,7 @@ export const en = {
   "scene.noAttributes": "No layer carries an attribute bit",
   "scene.attributeHint": "Ticked bits are treated as present on the object; layers carrying them are skipped",
   "scene.showEverything": "Show all",
+  "scene.layerHint": "b>0 and COLOR_ come from the runtime material and palette; the preview uses normal blending and white",
 
   "audio.noSamples": "No samples decoded",
   "audio.play": "Play",
