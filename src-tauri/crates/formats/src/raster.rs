@@ -165,26 +165,10 @@ impl Raster {
 
     fn over_row(target: &mut [u8], source: &[u8]) {
         for (target, pixel) in target.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
-            match pixel[3] {
-                0 => continue,
-                255 => target.copy_from_slice(pixel),
-                alpha => {
-                    let alpha = alpha as f32 / 255.0;
-                    let under_alpha = target[3] as f32 / 255.0;
-                    let out = alpha + under_alpha * (1.0 - alpha);
-                    if out <= 0.0 {
-                        continue;
-                    }
-                    let scale = 1.0 / out;
-                    let keep = under_alpha * (1.0 - alpha);
-                    for channel in 0..3 {
-                        let under = target[channel] as f32;
-                        let mixed = pixel[channel] as f32 * alpha + under * keep;
-                        target[channel] = (mixed * scale).round().clamp(0.0, 255.0) as u8;
-                    }
-                    target[3] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
-                }
+            if pixel[3] == 0 {
+                continue;
             }
+            Self::blend_pixel(target, [pixel[0], pixel[1], pixel[2], pixel[3]]);
         }
     }
 

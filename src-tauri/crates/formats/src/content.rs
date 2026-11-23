@@ -569,7 +569,6 @@ fn scale(value: f32, low: f32, high: f32, size: usize) -> usize {
     ((1.0 - ratio) * (size - 1) as f32) as usize
 }
 
-
 /// OTM is a 0x78 byte header plus a payload: `magic "OTBM"`, `+0x04` payload
 /// size, `+0x08` header size (always 0x78), a 64 byte resource name at `+0x10`
 /// and a handful of `u16` fields at `+0x54`. The name points at the `.mbs` or
@@ -584,7 +583,9 @@ fn otm(bytes: &[u8]) -> Projection {
         .iter()
         .position(|&byte| byte == 0)
         .unwrap_or(name_bytes.len());
-    let name = String::from_utf8_lossy(&name_bytes[..end]).trim().to_string();
+    let name = String::from_utf8_lossy(&name_bytes[..end])
+        .trim()
+        .to_string();
 
     let mut out = Projection::new("OTM object template");
     out.note = Some(format!(
@@ -595,11 +596,19 @@ fn otm(bytes: &[u8]) -> Projection {
     let mut head = Vec::new();
     for offset in [0x00usize, 0x04, 0x08, 0x0c] {
         let value = rdr::u32_at(bytes, offset).unwrap_or(0);
-        head.push(vec![format!("+{offset:#04x}"), format!("0x{value:08x}"), value.to_string()]);
+        head.push(vec![
+            format!("+{offset:#04x}"),
+            format!("0x{value:08x}"),
+            value.to_string(),
+        ]);
     }
-    let magic = bytes.get(..4).map(|raw| String::from_utf8_lossy(raw).to_string()).unwrap_or_default();
+    let magic = bytes
+        .get(..4)
+        .map(|raw| String::from_utf8_lossy(raw).to_string())
+        .unwrap_or_default();
     head.push(vec!["magic".to_string(), magic, String::new()]);
-    out.sections.push(Section::new("Header", &["offset", "value", "dec"], head, 5));
+    out.sections
+        .push(Section::new("Header", &["offset", "value", "dec"], head, 5));
 
     let params: Vec<Vec<String>> = (0..(0x78usize.saturating_sub(0x54)) / 2)
         .map(|index| {
@@ -609,8 +618,12 @@ fn otm(bytes: &[u8]) -> Projection {
         })
         .collect();
     let total = params.len() as u64;
-    out.sections
-        .push(Section::new("Parameters", &["offset", "u16"], params, total));
+    out.sections.push(Section::new(
+        "Parameters",
+        &["offset", "u16"],
+        params,
+        total,
+    ));
 
     let start = header.max(0x78);
     let body = bytes.get(start..).unwrap_or(&[]);
@@ -623,13 +636,21 @@ fn otm(bytes: &[u8]) -> Projection {
                 index.to_string(),
                 format!("0x{value:08x}"),
                 value.to_string(),
-                if float.is_finite() { format!("{float:.3}") } else { "-".to_string() },
+                if float.is_finite() {
+                    format!("{float:.3}")
+                } else {
+                    "-".to_string()
+                },
             ]
         })
         .collect();
     let total = rows.len() as u64;
-    out.sections
-        .push(Section::new("Payload", &["#", "hex", "u32", "f32"], rows, total));
+    out.sections.push(Section::new(
+        "Payload",
+        &["#", "hex", "u32", "f32"],
+        rows,
+        total,
+    ));
     out
 }
 

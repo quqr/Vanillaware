@@ -10,6 +10,7 @@ fn main() {
     let side: u32 = args.get(5).and_then(|v| v.parse().ok()).unwrap_or(1200);
     let frames: usize = args.get(6).and_then(|v| v.parse().ok()).unwrap_or(8);
     let terrain = args.get(7).map(|value| value == "1").unwrap_or(false);
+    let verify = args.get(8).map(|value| value == "1").unwrap_or(false);
 
     let bytes = std::fs::read(path).unwrap();
     let layout = formats::field::parse(&bytes).unwrap();
@@ -44,6 +45,9 @@ fn main() {
         let took = started.elapsed().as_secs_f64() * 1000.0;
         times.push(took);
 
+        if !verify && frame > 0 {
+            continue;
+        }
         let exact = formats::field::compose_window_with(
             &bytes,
             &layout,
@@ -75,5 +79,10 @@ fn main() {
         );
     }
     times.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    println!("median {:.1} ms", times[times.len() / 2]);
+    println!(
+        "min {:.1} ms · median {:.1} ms · max {:.1} ms",
+        times[0],
+        times[times.len() / 2],
+        times[times.len() - 1]
+    );
 }

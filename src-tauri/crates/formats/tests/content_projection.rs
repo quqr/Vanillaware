@@ -164,11 +164,18 @@ fn otm_leads_with_the_resource_it_builds() {
     bytes[0x78..0x7c].copy_from_slice(&0x1_0000u32.to_le_bytes());
 
     let projection = project(&bytes, "otm").expect("otm must expose a content view");
-    assert!(projection.note.as_deref().unwrap_or("").contains("ARMORIA.MBS"));
+    assert!(projection
+        .note
+        .as_deref()
+        .unwrap_or("")
+        .contains("ARMORIA.MBS"));
     let header = &projection.sections[0];
     assert!(header.rows.iter().any(|row| row[1] == "OTBM"));
     let params = &projection.sections[1];
-    assert_eq!(params.columns, vec!["offset".to_string(), "u16".to_string()]);
+    assert_eq!(
+        params.columns,
+        vec!["offset".to_string(), "u16".to_string()]
+    );
     assert!(params.rows.iter().any(|row| row[1] == "274"));
     let payload = projection.sections.last().expect("payload section");
     assert_eq!(payload.columns.len(), 4);
