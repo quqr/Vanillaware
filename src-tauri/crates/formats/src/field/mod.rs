@@ -899,12 +899,35 @@ pub(crate) fn fit(layers: &[&Layer], width: f32, max_side: u32) -> (f32, f32, f3
 
 pub type PairLoader<'a> = dyn Fn(&Pair) -> Option<(Vec<u8>, Vec<u8>)> + 'a;
 /// What a render asks for beyond the window itself.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Render {
     /// Engine clock in units of 1000 per 1/60 s tick; prop poses are sampled at it.
     pub clock: u64,
     /// Draw the ground tiles of every record that carries them.
     pub terrain: bool,
+    /// Mix each layer towards its authored fog colour, as the engine's
+    /// `g_FogColor` pass does.
+    pub fog: bool,
+}
+
+impl Default for Render {
+    fn default() -> Self {
+        Self {
+            clock: 0,
+            terrain: false,
+            fog: true,
+        }
+    }
+}
+
+/// The fog a layer contributes: its `+0x1c` colour, whose alpha is the share of
+/// the layer that the fog replaces. Zero alpha means the layer is untouched.
+fn layer_fog(layer: &Layer, on: bool) -> [u8; 4] {
+    if on {
+        tint(layer.fog)
+    } else {
+        [0; 4]
+    }
 }
 
 pub fn compose_window(
@@ -1030,7 +1053,14 @@ pub fn compose_window_with(
                     dst[corner] = ((world_x - x0) * scale, (max_y - world_y) * scale);
                 }
                 let tint = shade(layer.color, piece.color);
-                paint_quad(&mut raster, dst, piece.uv, &page, tint);
+                paint_quad(
+                    &mut raster,
+                    dst,
+                    piece.uv,
+                    &page,
+                    tint,
+                    layer_fog(layer, render.fog),
+                );
                 painted += 1;
             }
             if painted == 0 {
@@ -1076,7 +1106,14 @@ pub fn compose_window_with(
             let world_y = target.1 + quad[corner].1;
             dst[corner] = ((world_x - x0) * scale, (max_y - world_y) * scale);
         }
-        paint_quad(&mut raster, dst, panel.uv, &page, tint);
+        paint_quad(
+            &mut raster,
+            dst,
+            panel.uv,
+            &page,
+            tint,
+            layer_fog(layer, render.fog),
+        );
         drawn += 1;
     }
 
@@ -1334,7 +1371,14 @@ fn paint_terrain(
         for corner in 0..4 {
             dst[corner] = canvas.pixel(quad.at.0 + quad.corners[corner].0, quad.corners[corner].1);
         }
-        paint_quad(raster, dst, quad.uv, &page, tint(quad.color));
+        paint_quad(
+            raster,
+            dst,
+            quad.uv,
+            &page,
+            shade(quad.tint, tint(quad.color)),
+            tint(quad.fog),
+        );
         drawn += 1;
     }
     drawn

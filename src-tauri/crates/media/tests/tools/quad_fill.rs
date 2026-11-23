@@ -29,7 +29,7 @@ fn main() {
         .unwrap_or(20);
     let started = Instant::now();
     for _ in 0..runs {
-        formats::raster::paint_quad(&mut raster, dst, uv, &page, tint);
+        formats::raster::paint_quad(&mut raster, dst, uv, &page, tint, [0; 4]);
     }
     let took = started.elapsed().as_secs_f64() * 1000.0;
     let painted = WIDTH as f64 * HEIGHT as f64 * runs as f64;

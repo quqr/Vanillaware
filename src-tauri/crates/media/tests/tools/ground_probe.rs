@@ -15,6 +15,7 @@ fn main() {
     let max_side: u32 = args.get(7).and_then(|v| v.parse().ok()).unwrap_or(1400);
     let stage = args.get(8).cloned();
     let legacy = args.get(9).map(|value| value == "legacy").unwrap_or(false);
+    let fog = args.get(10).map(|value| value != "0").unwrap_or(true);
 
     let bytes = std::fs::read(ufb).unwrap();
     let layout = field::parse(&bytes).unwrap();
@@ -86,7 +87,14 @@ fn main() {
                     dst[corner] = ((world_x + vertex.x - x0) * scale, (high - vertex.y) * scale);
                     uv[corner] = (vertex.u, vertex.v);
                 }
-                paint_quad(&mut raster, dst, uv, &page, field::tint(block.center.color));
+                paint_quad(
+                    &mut raster,
+                    dst,
+                    uv,
+                    &page,
+                    field::tint(block.center.color),
+                    [0; 4],
+                );
                 drawn += 1;
             }
             continue;
@@ -100,7 +108,9 @@ fn main() {
                         (high - quad.corners[corner].1) * scale,
                     );
                 }
-                paint_quad(&mut raster, dst, quad.uv, &page, field::tint(quad.color));
+                let tint = field::shade(quad.tint, field::tint(quad.color));
+                let fog = if fog { field::tint(quad.fog) } else { [0; 4] };
+                paint_quad(&mut raster, dst, quad.uv, &page, tint, fog);
                 drawn += 1;
             }
         }

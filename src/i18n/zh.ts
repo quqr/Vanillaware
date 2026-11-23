@@ -277,6 +277,7 @@ export const zh: Record<MsgKey, string> = {
   "field.layers": "层",
   "field.zoomIn": "+",
   "field.zoomOut": "−",
+  "field.fog": "雾",
   "field.terrain": "地面",
   "field.play": "播放",
   "field.pause": "暂停",

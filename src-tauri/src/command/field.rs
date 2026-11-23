@@ -43,6 +43,7 @@ pub async fn field_render(
     mode: Option<String>,
     clock: Option<u64>,
     terrain: Option<bool>,
+    fog: Option<bool>,
     side: Option<u32>,
 ) -> Result<ContentDto, String> {
     let ext = catalog::fslist::extension(Path::new(&path));
@@ -51,19 +52,21 @@ pub async fn field_render(
     let render = Render {
         clock: clock.unwrap_or(0),
         terrain: terrain.unwrap_or(false),
+        fog: fog.unwrap_or(true),
     };
     let play_key = format!(
-        "play|{}|{}|{}|{}|{}|{}|{}",
+        "play|{}|{}|{}|{}|{}|{}|{}|{}",
         path.to_lowercase(),
         layer.clone().unwrap_or_default(),
         x0.map(|value| value.round() as i32).unwrap_or(i32::MIN),
         width.round() as i32,
         ext,
         render.terrain,
+        render.fog,
         side
     );
     let key = format!(
-        "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         path.to_lowercase(),
         layer.clone().unwrap_or_default(),
         x0.map(|value| value.round() as i32).unwrap_or(i32::MIN),
@@ -71,6 +74,7 @@ pub async fn field_render(
         mode.clone().unwrap_or_default(),
         render.clock,
         render.terrain,
+        render.fog,
         ext,
         side
     );

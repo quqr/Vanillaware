@@ -716,6 +716,7 @@ fn playback_reproduces_a_full_render_frame_by_frame() {
             field::Render {
                 clock,
                 terrain: false,
+                fog: true,
             },
         )
         .expect("exact");
@@ -739,5 +740,74 @@ fn playback_reproduces_a_full_render_frame_by_frame() {
         play.footprint() < 200 << 20,
         "the band set must stay small ({})",
         play.footprint()
+    );
+}
+
+#[test]
+#[ignore]
+fn fog_tints_a_stage_towards_its_authored_colour() {
+    let Some(path) = corpus() else {
+        eprintln!("no corpus, set CORPUS_UFB");
+        return;
+    };
+    let dir = path.parent().expect("directory").to_path_buf();
+    let bytes = std::fs::read(&path).expect("read ufb");
+    let layout = field::parse(&bytes).expect("layout");
+    let load = |pair: &field::Pair| field::read_pair(&dir, pair);
+
+    let mut painted = 0usize;
+    let mut heavy = 0usize;
+    for map in field::maps(&layout).iter().take(12) {
+        let scope = map.name.clone();
+        let x0 = field::default_window(&layout, &scope, 1920.0);
+        let render = |fog: bool| {
+            field::compose_window_with(
+                &bytes,
+                &layout,
+                &scope,
+                x0,
+                1920.0,
+                &load,
+                600,
+                field::Render {
+                    clock: 0,
+                    terrain: false,
+                    fog,
+                },
+            )
+        };
+        let (Some(on), Some(off)) = (render(true), render(false)) else {
+            continue;
+        };
+        if on.raster.rgba.len() != off.raster.rgba.len() {
+            continue;
+        }
+        let mut changed = 0usize;
+        for (a, b) in on
+            .raster
+            .rgba
+            .chunks_exact(4)
+            .zip(off.raster.rgba.chunks_exact(4))
+        {
+            let worst = (0..4)
+                .map(|channel| (a[channel] as i32 - b[channel] as i32).abs())
+                .max()
+                .unwrap_or(0);
+            if worst > 2 {
+                changed += 1;
+            }
+        }
+        let share = changed as f64 / on.raster.rgba.len() as f64 * 4.0;
+        eprintln!("  {scope}: {:.1}% of pixels take the fog", share * 100.0);
+        painted += 1;
+        if share > 0.3 {
+            heavy += 1;
+        }
+    }
+
+    assert!(painted > 0, "the corpus renders at least one stage");
+    assert!(
+        heavy > 0,
+        "a night stage should repaint most of its window ({heavy}/{painted})"
     );
 }

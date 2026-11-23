@@ -277,6 +277,7 @@ export const en = {
   "field.layers": "layers",
   "field.zoomIn": "+",
   "field.zoomOut": "−",
+  "field.fog": "fog",
   "field.terrain": "ground",
   "field.play": "Play",
   "field.pause": "Pause",

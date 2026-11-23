@@ -74,3 +74,11 @@ path = "tests/tools/frame_bench.rs"
 [[example]]
 name = "quad_fill"
 path = "tests/tools/quad_fill.rs"
+
+[[example]]
+name = "png_diff"
+path = "tests/tools/png_diff.rs"
+
+[[example]]
+name = "fog_probe"
+path = "tests/tools/fog_probe.rs"

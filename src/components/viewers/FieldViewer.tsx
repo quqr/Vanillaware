@@ -33,6 +33,7 @@ export function FieldViewer({ entry }: { entry: FileEntry }) {
   const [clock, setClock] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [terrain, setTerrain] = useState(false);
+  const [fog, setFog] = useState(true);
 
   useEffect(() => {
     let alive = true;
@@ -109,6 +110,7 @@ export function FieldViewer({ entry }: { entry: FileEntry }) {
           undefined,
           clock,
           terrain,
+          fog,
           playing ? PLAYBACK_SIDE : undefined,
         )
         .then((next) => {
@@ -125,7 +127,7 @@ export function FieldViewer({ entry }: { entry: FileEntry }) {
         });
     }, playing ? 0 : 160);
     return () => window.clearTimeout(timer);
-  }, [entry.path, layer, x0, width, clock, terrain, isUcb, playing]);
+  }, [entry.path, layer, x0, width, clock, terrain, fog, isUcb, playing]);
 
   useEffect(() => {
     if (!isUcb) return;
@@ -293,6 +295,15 @@ export function FieldViewer({ entry }: { entry: FileEntry }) {
                 onChange={(event) => setTerrain(event.target.checked)}
               />
               {t("field.terrain")}
+            </label>
+            <label className="flex cursor-pointer items-center gap-1 text-base-content/70">
+              <input
+                type="checkbox"
+                className="checkbox checkbox-xs"
+                checked={fog}
+                onChange={(event) => setFog(event.target.checked)}
+              />
+              {t("field.fog")}
             </label>
             <div className="join">
               <button

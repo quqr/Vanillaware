@@ -65,7 +65,7 @@ fn main() {
             (verts[3].u, verts[3].v),
             (verts[4].u, verts[4].v),
         ];
-        paint_quad(&mut raster, dst, uv, &page, [255, 255, 255, 255]);
+        paint_quad(&mut raster, dst, uv, &page, [255, 255, 255, 255], [0; 4]);
     }
 
     let image = image::RgbaImage::from_raw(width, height, raster.rgba).unwrap();

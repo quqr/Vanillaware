@@ -632,6 +632,7 @@ export const api = {
     mode?: string,
     clock?: number,
     terrain?: boolean,
+    fog?: boolean,
     side?: number,
   ) =>
     invoke<Content>("field_render", {
@@ -642,6 +643,7 @@ export const api = {
       mode: mode ?? null,
       clock: clock ?? 0,
       terrain: terrain ?? false,
+      fog: fog ?? true,
       side: side ?? null,
     }),
   fieldOverview: (path: string, layer: string | null) =>

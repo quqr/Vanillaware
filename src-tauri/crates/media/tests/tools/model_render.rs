@@ -88,7 +88,7 @@ fn main() {
                     let wy = layer.center_y + corners[corner].1;
                     dst[corner] = ((wx - x0) * scale, (y0 + height - wy) * scale);
                 }
-                paint_quad(&mut raster, dst, piece.uv, &page, piece.color);
+                paint_quad(&mut raster, dst, piece.uv, &page, piece.color, [0; 4]);
             }
             // outline the layer box
             let box_dst = [

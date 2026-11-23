@@ -16,7 +16,11 @@ fn main() {
     let layout = formats::field::parse(&bytes).unwrap();
     let dir = path.parent().unwrap().to_path_buf();
     let load = |pair: &formats::field::Pair| formats::field::read_pair(&dir, pair);
-    let render = formats::field::Render { clock: 0, terrain };
+    let render = formats::field::Render {
+        clock: 0,
+        terrain,
+        ..Default::default()
+    };
     let x0: f32 = match args.get(3).map(String::as_str) {
         Some("auto") | None => formats::field::default_window(&layout, &map, width),
         _ => x0,
@@ -56,7 +60,11 @@ fn main() {
             width,
             &load,
             side,
-            formats::field::Render { clock, terrain },
+            formats::field::Render {
+                clock,
+                terrain,
+                ..Default::default()
+            },
         )
         .expect("scene");
         let same = fast.raster.width == exact.raster.width

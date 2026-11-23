@@ -73,6 +73,7 @@ fn paint_quad_fills_the_target_with_the_tinted_texel() {
         [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
         &page,
         [128, 255, 255, 255],
+        [0, 0, 0, 0],
     );
     let center = ((2 * 4 + 2) * 4) as usize;
     assert_eq!(&raster.rgba[center..center + 3], &[100, 100, 50]);
@@ -90,10 +91,48 @@ fn paint_quad_keeps_the_canvas_empty_outside_the_quad() {
         [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
         &page,
         [255, 255, 255, 255],
+        [0, 0, 0, 0],
     );
     assert_eq!(raster.rgba[0], 255);
     let corner = ((7 * 8 + 7) * 4) as usize;
     assert_eq!(raster.rgba[corner + 3], 0);
+}
+
+#[test]
+fn paint_quad_mixes_the_fog_colour_by_its_alpha() {
+    let page_rgba = vec![255u8, 255, 255, 255];
+    let page = Page::new(1, 1, &page_rgba).expect("page");
+    let mut raster = Raster::new(4, 4);
+    paint_quad(
+        &mut raster,
+        [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)],
+        [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+        &page,
+        [255, 255, 255, 255],
+        [0, 0, 255, 128],
+    );
+    let center = ((2 * 4 + 2) * 4) as usize;
+    assert_eq!(&raster.rgba[center..center + 2], &[127, 127]);
+    assert_eq!(raster.rgba[center + 2], 255);
+    assert_eq!(raster.rgba[center + 3], 255);
+}
+
+#[test]
+fn paint_quad_with_a_full_fog_weight_keeps_only_the_fog_colour() {
+    let page_rgba = vec![10u8, 20, 30, 255];
+    let page = Page::new(1, 1, &page_rgba).expect("page");
+    let mut raster = Raster::new(2, 2);
+    paint_quad(
+        &mut raster,
+        [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)],
+        [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
+        &page,
+        [255, 255, 255, 255],
+        [40, 60, 80, 255],
+    );
+    let center = ((1 * 2 + 1) * 4) as usize;
+    assert_eq!(&raster.rgba[center..center + 3], &[40, 60, 80]);
+    assert_eq!(raster.rgba[center + 3], 255);
 }
 
 fn ufb_bytes(area: [i32; 4], marked: bool, pair: (&str, &str)) -> Vec<u8> {

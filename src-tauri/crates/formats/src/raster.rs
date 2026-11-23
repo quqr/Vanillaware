@@ -248,10 +248,24 @@ pub fn paint_quad(
     uv: [(f32, f32); 4],
     page: &Page<'_>,
     tint: [u8; 4],
+    fog: [u8; 4],
 ) {
     if page.width == 0 || page.height == 0 {
         return;
     }
+    // Folding the tint and the fog into two per-channel constants keeps the
+    // inner loop at one multiply, one add and one divide by 65025 per channel.
+    // With no fog the second constant is zero and the first is `tint * 255`,
+    // so the no-fog path costs the same as it did.
+    let weight = fog[3] as u32;
+    let keep = 255 - weight;
+    let mut mul = [0u32; 3];
+    let mut add = [0u32; 3];
+    for channel in 0..3 {
+        mul[channel] = tint[channel] as u32 * keep;
+        add[channel] = fog[channel] as u32 * weight * 255 + 32513;
+    }
+    let tint_alpha = tint[3] as u32;
     const EPS: f32 = -0.001;
     for triangle in [[0usize, 1, 2], [0, 2, 3]] {
         let (p0, p1, p2) = (dst[triangle[0]], dst[triangle[1]], dst[triangle[2]]);
@@ -326,10 +340,10 @@ pub fn paint_quad(
                 let texel = page.sample(u, v);
                 if texel[3] != 0 {
                     let color = [
-                        (texel[0] as u32 * tint[0] as u32 / 255) as u8,
-                        (texel[1] as u32 * tint[1] as u32 / 255) as u8,
-                        (texel[2] as u32 * tint[2] as u32 / 255) as u8,
-                        (texel[3] as u32 * tint[3] as u32 / 255) as u8,
+                        ((texel[0] as u32 * mul[0] + add[0]) / 65025) as u8,
+                        ((texel[1] as u32 * mul[1] + add[1]) / 65025) as u8,
+                        ((texel[2] as u32 * mul[2] + add[2]) / 65025) as u8,
+                        (texel[3] as u32 * tint_alpha / 255) as u8,
                     ];
                     Raster::blend_pixel(&mut row_out[..4], color);
                 }

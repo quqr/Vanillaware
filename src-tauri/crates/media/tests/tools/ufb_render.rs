@@ -3,7 +3,7 @@ use std::path::Path;
 fn main() {
     let mut args = std::env::args().skip(1);
     let Some(source) = args.next() else {
-        println!("usage: ufb_render <Field.ufb> <out.png> [map] [x0] [width] [max_side] [tick] [terrain]");
+        println!("usage: ufb_render <Field.ufb> <out.png> [map] [x0] [width] [max_side] [tick] [terrain] [fog]");
         return;
     };
     let out = args.next().unwrap_or_else(|| "ufb.png".to_string());
@@ -22,6 +22,7 @@ fn main() {
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
     let terrain = args.next().map(|value| value != "0").unwrap_or(false);
+    let fog = args.next().map(|value| value != "0").unwrap_or(true);
 
     let path = Path::new(&source);
     let bytes = match std::fs::read(path) {
@@ -81,7 +82,11 @@ fn main() {
         x0 + width
     );
     let load = |pair: &formats::field::Pair| formats::field::read_pair(dir, pair);
-    let render = formats::field::Render { clock, terrain };
+    let render = formats::field::Render {
+        clock,
+        terrain,
+        fog,
+    };
     let Some(scene) = formats::field::compose_window_with(
         &bytes, &layout, &scope, x0, width, &load, max_side, render,
     ) else {
