@@ -261,6 +261,8 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
         texture,
         tint: tint.tint,
         alpha: tint.alpha,
+        blendId: layer.blendId,
+        colorId: layer.colorId > 0 ? layer.colorId : null,
       });
     }
 

@@ -100,6 +100,7 @@ fn layer_dto(cell: &Pad<KeyframeLayer>) -> Option<LayerDto> {
             src: layer.srcquad.clone(),
             tex_id: layer.tex_id,
             blend_id: layer.blend_id,
+            color_id: layer.debug.2,
             fog: layer.fogquad.as_ref().map(fog_dto),
             colorize: layer.colorize.clone(),
             attribute: layer.attribute.as_ref().map(attribute_dto),

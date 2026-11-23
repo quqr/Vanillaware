@@ -1,9 +1,8 @@
-import { Application, Container, Graphics, Mesh, MeshGeometry, Texture } from "pixi.js";
+import { Application, Container, Graphics, Mesh, MeshGeometry, Texture, type BLEND_MODES } from "pixi.js";
 
 import type { Camera } from "./sceneDraw";
 
 export interface RenderLayer {
-
   positions: Float32Array;
 
   uvs: Float32Array;
@@ -12,6 +11,12 @@ export interface RenderLayer {
   tint: number;
 
   alpha: number;
+
+  /** `s4.blend`. Only id 0 is known today; see `blendModeOf`. */
+  blendId: number;
+
+  /** `s4.color`, a palette slot. Resolved through `setPaletteLookup` when one exists. */
+  colorId: number | null;
 }
 
 export interface RenderFrame {
@@ -21,6 +26,40 @@ export interface RenderFrame {
 }
 
 const MAX_MESHES = 1024;
+
+/**
+ * `s4.blend` indexes a material table that the container does not carry: the
+ * reference export (`v55_to_quad.php`) writes a single `normal` entry for this
+ * game even though ids 1..3 show up on 2.2% of the layers. Unknown ids keep the
+ * normal state instead of inventing an additive or multiply mode.
+ */
+const KNOWN_BLENDS: Record<number, BLEND_MODES> = { 0: "normal" };
+
+export function blendModeOf(id: number): BLEND_MODES {
+  return KNOWN_BLENDS[id] ?? "normal";
+}
+
+export type PaletteLookup = (colorId: number) => [number, number, number, number] | null;
+
+const NO_PALETTE: PaletteLookup = () => null;
+let paletteLookup: PaletteLookup = NO_PALETTE;
+
+/**
+ * Installs the palette the object owns. `f_700057e514` resolves a colour id
+ * through `*(sp + 0x18) + color * 4` and then multiplies the sprite's own
+ * channel gains, so the values only exist at runtime. Until a caller supplies
+ * them the lookup returns null and the layer keeps its uncoloured texture.
+ */
+export function setPaletteLookup(lookup: PaletteLookup | null) {
+  paletteLookup = lookup ?? NO_PALETTE;
+}
+
+export function paletteColor(colorId: number | null): Tint {
+  if (colorId === null || colorId <= 0) return NO_TINT;
+  const rgba = paletteLookup(colorId);
+  if (!rgba) return NO_TINT;
+  return { tint: ((rgba[0] & 0xff) << 16) | ((rgba[1] & 0xff) << 8) | (rgba[2] & 0xff), alpha: rgba[3] / 255 };
+}
 
 class QuadMesh {
   readonly mesh: Mesh<MeshGeometry>;
@@ -50,8 +89,11 @@ class QuadMesh {
     uvBuffer.update();
 
     this.mesh.texture = layer.texture;
-    this.mesh.tint = layer.tint;
-    this.mesh.alpha = layer.alpha;
+    const palette = paletteColor(layer.colorId);
+    const tint = multiplyTint({ tint: layer.tint, alpha: layer.alpha }, palette);
+    this.mesh.tint = tint.tint;
+    this.mesh.alpha = tint.alpha;
+    this.mesh.blendMode = blendModeOf(layer.blendId);
     this.mesh.visible = true;
   }
 

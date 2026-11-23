@@ -40,6 +40,7 @@ pub struct LayerDto {
     pub src: Option<Vec<f32>>,
     pub tex_id: Option<i64>,
     pub blend_id: i64,
+    pub color_id: i64,
     pub fog: Option<Vec<String>>,
     pub colorize: Option<String>,
     pub attribute: Option<Vec<String>>,

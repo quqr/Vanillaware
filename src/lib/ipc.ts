@@ -357,6 +357,7 @@ export interface SceneLayer {
   src: number[] | null;
   texId: number | null;
   blendId: number;
+  colorId: number;
   fog: string[] | null;
   colorize: string | null;
   attribute: string[] | null;
