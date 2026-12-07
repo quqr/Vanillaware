@@ -311,30 +311,16 @@ fn gsb_bytes() -> Vec<u8> {
 }
 
 #[test]
-fn gsb_shows_cast_before_opcodes() {
+fn gsb_view_is_the_simulation_log_and_final_state() {
     let projection = project(&gsb_bytes(), "gsb").expect("gsb must expose a content view");
     let titles: Vec<&str> = projection
         .sections
         .iter()
         .map(|section| section.title.as_str())
         .collect();
-    assert_eq!(
-        titles,
-        ["Script", "Flow", "Code", "Opcodes", "Header", "Run", "State"]
-    );
+    assert_eq!(titles, ["Run", "State"], "pseudocode lives in docs/gsb.md");
 
-    let script = &projection.sections[0];
-    assert_eq!(script.rows[0], ["0x0020", "script", "A.GSB"]);
-
-    let flow = &projection.sections[1];
-    assert_eq!(flow.rows.len(), 3, "one jump, one ret, one halt");
-    assert_eq!(flow.rows[0][1], "jmp 0x8002");
-    assert_eq!(flow.rows[0][2], "@0x0034 step 2");
-
-    assert_eq!(projection.sections[2].rows.len(), 4, "four instructions");
-    assert!(projection.color.is_none(), "no invented code map");
-
-    let run = &projection.sections[5];
+    let run = &projection.sections[0];
     let kinds: Vec<&str> = run.rows.iter().map(|row| row[1].as_str()).collect();
     assert_eq!(
         kinds,
@@ -352,13 +338,14 @@ fn gsb_shows_cast_before_opcodes() {
         run.rows[1][4]
     );
 
-    let state = &projection.sections[6];
+    let state = &projection.sections[1];
     let halted = state
         .rows
         .iter()
         .find(|row| row[0] == "halted")
         .expect("state reports halted");
     assert_eq!(halted[1], "true");
+    assert!(projection.color.is_none(), "no invented code map");
 }
 
 #[test]

@@ -720,159 +720,22 @@ fn otm(bytes: &[u8]) -> Projection {
 
 /// GSB is the bytecode GrimGrimoire runs its drama scenes with: a 0x20 byte
 /// header, then `[u32 opcode][args]` with strings inline. The interpreter
-/// (`FUN_7100012e34`) only names its control-flow ops, so the readable part is
-/// not the opcode stream but the cast and the assets the script names, plus
-/// where the flow branches. The view is ordered that way.
+/// (`FUN_7100012e34`) only names its control-flow ops, so the view is not the
+/// opcode stream: it is the transcribed simulation itself (pseudocode in
+/// `docs/gsb.md`) - the run log and the final machine state.
 fn gsb(bytes: &[u8]) -> Projection {
-    use super::document::gsb as bytecode;
-
     let mut out = Projection::new("GSB script");
     if bytes.len() < 0x20 {
         out.note = Some("shorter than the 0x20 byte header".into());
         return out;
     }
 
-    let program = bytecode::decode_stream(bytes);
-    let (stored, computed) = bytecode::crc_status(bytes);
+    let (stored, computed) = super::document::gsb::crc_status(bytes);
     out.note = Some(format!(
-        "GrimGrimoire drama bytecode / version {:#04x} / {} steps / {} strings / {} B of code{}",
+        "GrimGrimoire drama bytecode / version {:#04x} / crc {stored:08x} ({}) / run log below, pseudocode in docs/gsb.md",
         rdr::u32_at(bytes, 0).unwrap_or(0) & 0xff,
-        program.len(),
-        program.strings.len(),
-        bytes.len() - 0x20,
-        match &program.error {
-            Some(error) => format!(" / stopped: {error}"),
-            None => String::new(),
-        }
+        if stored == computed { "ok" } else { "mismatch" },
     ));
-
-    let steps: BTreeMap<usize, usize> = program
-        .instructions
-        .iter()
-        .enumerate()
-        .map(|(index, instr)| (instr.at, index))
-        .collect();
-
-    let mut named: Vec<Vec<String>> = Vec::new();
-    let mut files = 0usize;
-    for instr in &program.instructions {
-        for text in &instr.strings {
-            let role = bytecode::asset_role(text);
-            if role.is_some() {
-                files += 1;
-            }
-            named.push(vec![
-                format!("{:#06x}", instr.at),
-                role.unwrap_or("-").to_string(),
-                text.clone(),
-            ]);
-        }
-    }
-    let total = named.len() as u64;
-    named.truncate(400);
-    out.sections.push(Section::new(
-        "Script",
-        &["at", "role", "text"],
-        named,
-        total,
-    ));
-
-    let mut flow: Vec<Vec<String>> = Vec::new();
-    for instr in &program.instructions {
-        if !bytecode::is_control(instr.op) {
-            continue;
-        }
-        let mut target = String::new();
-        if matches!(instr.op, 0x8002 | 0x8003 | 0x802b) {
-            if let Some(raw) = rdr::u32_at(bytes, instr.at + 4) {
-                // The operand counts from the start of the code, 0x20: every one
-                // of the 780 jumps in the corpus lands on a step with this base.
-                let at = 0x20 + raw as usize;
-                target = match steps.get(&at) {
-                    Some(index) => format!("@{at:#06x} step {index}"),
-                    None if (0x20..bytes.len()).contains(&at) => format!("@{at:#06x} (no step)"),
-                    None => format!("{raw}"),
-                };
-            }
-        }
-        if target.is_empty() {
-            target = instr.strings.join(" ");
-        }
-        flow.push(vec![format!("{:#06x}", instr.at), instr.label(), target]);
-    }
-    let total = flow.len() as u64;
-    flow.truncate(400);
-    out.sections
-        .push(Section::new("Flow", &["at", "op", "target"], flow, total));
-
-    let mut code: Vec<Vec<String>> = Vec::new();
-    for instr in program.instructions.iter().take(400) {
-        let op = match bytecode::mnemonic(instr.op) {
-            "" => format!("{:#06x}", instr.op),
-            value => format!("{value} {:#06x}", instr.op),
-        };
-        code.push(vec![
-            format!("{:#06x}", instr.at),
-            op,
-            instr.args.join(", "),
-        ]);
-    }
-    let total = program.len() as u64;
-    out.sections
-        .push(Section::new("Code", &["at", "op", "args"], code, total));
-
-    let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
-    for instr in &program.instructions {
-        *counts.entry(instr.op).or_insert(0) += 1;
-    }
-    let mut ordered: Vec<(u32, usize)> = counts.into_iter().collect();
-    ordered.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let tally: Vec<Vec<String>> = ordered
-        .iter()
-        .take(24)
-        .map(|(op, count)| {
-            vec![
-                format!("{op:#06x}"),
-                match bytecode::mnemonic(*op) {
-                    "" => "-".to_string(),
-                    value => value.to_string(),
-                },
-                count.to_string(),
-            ]
-        })
-        .collect();
-    let total = ordered.len() as u64;
-    out.sections.push(Section::new(
-        "Opcodes",
-        &["opcode", "name", "count"],
-        tally,
-        total,
-    ));
-
-    let head = vec![
-        vec![
-            "version".to_string(),
-            format!("{:#04x}", rdr::u32_at(bytes, 0).unwrap_or(0) & 0xff),
-        ],
-        vec![
-            "crc".to_string(),
-            format!(
-                "{stored:08x} ({})",
-                if stored == computed { "ok" } else { "mismatch" }
-            ),
-        ],
-        vec![
-            "code".to_string(),
-            format!("{} B from 0x20", bytes.len() - 0x20),
-        ],
-        vec!["steps".to_string(), program.len().to_string()],
-        vec![
-            "strings".to_string(),
-            format!("{} ({files} name a file)", program.strings.len()),
-        ],
-    ];
-    out.sections
-        .push(Section::new("Header", &["field", "value"], head, 5));
 
     // Simulation: the same interpreter semantics transcribed from
     // FUN_7100012e34, run with engine values simulated as 0. Shows how far a
