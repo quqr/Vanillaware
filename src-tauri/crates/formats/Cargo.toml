@@ -26,3 +26,67 @@ path = "tests/tools/doc_probe.rs"
 [[example]]
 name = "bst_probe"
 path = "tests/tools/bst_probe.rs"
+
+[[example]]
+name = "ftx2png"
+path = "tests/tools/ftx2png.rs"
+
+[[example]]
+name = "mbs_dump"
+path = "tests/tools/mbs_dump.rs"
+
+[[example]]
+name = "mbs_quads"
+path = "tests/tools/mbs_quads.rs"
+
+[[example]]
+name = "mbs_render"
+path = "tests/tools/mbs_render.rs"
+
+[[example]]
+name = "mbs_anim"
+path = "tests/tools/mbs_anim.rs"
+
+[[example]]
+name = "mbs_s6"
+path = "tests/tools/mbs_s6.rs"
+
+[[example]]
+name = "mbs_render2"
+path = "tests/tools/mbs_render2.rs"
+
+[[example]]
+name = "tex_check"
+path = "tests/tools/tex_check.rs"
+
+[[example]]
+name = "png_col"
+path = "tests/tools/png_col.rs"
+
+[[example]]
+name = "png_diff"
+path = "tests/tools/png_diff.rs"
+
+[[example]]
+name = "png_scale"
+path = "tests/tools/png_scale.rs"
+
+[[example]]
+name = "png_shift"
+path = "tests/tools/png_shift.rs"
+
+[[example]]
+name = "mbs_fog"
+path = "tests/tools/mbs_fog.rs"
+
+[[example]]
+name = "mbs_render3"
+path = "tests/tools/mbs_render3.rs"
+
+[[example]]
+name = "scene_render"
+path = "tests/tools/scene_render.rs"
+
+[[example]]
+name = "mbs_mix"
+path = "tests/tools/mbs_mix.rs"
