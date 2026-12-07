@@ -1,54 +1,32 @@
 import { t } from "../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Texture } from "pixi.js";
-import { api, type Scene, type SceneAnimation, type SceneAttach, type SceneLayer } from "../../lib/ipc";
+import { api, type Scene, type SceneAnimation, type SceneAttach } from "../../lib/ipc";
 import {
   NO_TINT,
   PixiRenderer,
   multiplyTint,
   parseColor,
-  textureFromPng,
   type RenderFrame,
   type RenderLayer,
   type Tint,
 } from "../../lib/pixiScene";
 import {
   animationIndex,
-  boundsOf,
   boneAnimation,
+  boundsOf,
   fitCamera,
-  layerKey,
   layerVisible,
   newBoneStates,
   NO_FILTER,
-  quadPoints,
   resolveBones,
   skeletonLength,
   srcUvs,
   stepBone,
-  type BoneState,
   type LayerFilter,
 } from "../../lib/sceneDraw";
-
-/** UVs for the untextured quads: the 1x1 white texture, tinted to the layer colour. */
-const FLAT_UVS = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
-
-interface Playhead {
-  skeletonIndex: number;
-  bones: BoneState[];
-  playing: boolean;
-  speed: number;
-  dirty: boolean;
-}
-
-interface Hud {
-  frame: number;
-  frames: number;
-  bones: number;
-  layerCount: number;
-  time: number;
-  attach: SceneAttach | null;
-}
+import { CanvasStage, FLAT_UVS, LayerPanel, positionsOf, Timeline, Transport } from "./scenePlayer/parts";
+import { attachCanvasControls, newPlayhead, useTextureLoader, type Hud, type Playhead } from "./scenePlayer/hooks";
 
 export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
   const [scene, setScene] = useState<Scene | null>(null);
@@ -78,15 +56,7 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
   const rendererRef = useRef<PixiRenderer | null>(null);
   const sceneRef = useRef<Scene | null>(null);
   const animationsRef = useRef<Map<number, SceneAnimation>>(new Map());
-  const texturesRef = useRef(new Map<number, Texture>());
-  const inflightTexRef = useRef(new Map<number, Promise<void>>());
-  const playheadRef = useRef<Playhead>({
-    skeletonIndex: 0,
-    bones: [],
-    playing: true,
-    speed: 1,
-    dirty: true,
-  });
+  const playheadRef = useRef<Playhead>(newPlayhead(0));
   const optionsRef = useRef({
     showHitbox: false,
     showOutline: false,
@@ -94,6 +64,8 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
     filter: NO_FILTER as LayerFilter,
   });
   const hudAtRef = useRef(0);
+
+  const { texturesRef, ensureTexture, disposeTextures } = useTextureLoader(scene, playheadRef, setTextureError);
 
   const attributeBits = useMemo(() => {
     const counts = new Map<string, number>();
@@ -142,13 +114,7 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
         sceneRef.current = next;
         animationsRef.current = animationIndex(next);
         const first = next.skeletons[0];
-        playheadRef.current = {
-          skeletonIndex: 0,
-          bones: newBoneStates(first?.bones.length ?? 0),
-          playing: true,
-          speed: 1,
-          dirty: true,
-        };
+        playheadRef.current = newPlayhead(first?.bones.length ?? 0);
         setScene(next);
         setPlaying(true);
         setHud({
@@ -171,58 +137,6 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
       alive = false;
     };
   }, [path, tag]);
-
-  const ensureTextureAsync = useCallback((mbsPath: string, texId: number): Promise<void> => {
-    if (texturesRef.current.has(texId)) return Promise.resolve();
-
-    const running = inflightTexRef.current.get(texId);
-    if (running) return running;
-
-    const task = api
-      .getAtlasPng(mbsPath, texId)
-      .then(textureFromPng)
-      .then((texture) => {
-        texturesRef.current.set(texId, texture);
-        playheadRef.current.dirty = true;
-      })
-      .catch((error: unknown) => {
-        setTextureError((previous) => previous ?? t("scene.textureLoad", { texId, error: String(error) }));
-      })
-      .finally(() => inflightTexRef.current.delete(texId));
-
-    inflightTexRef.current.set(texId, task);
-    return task;
-  }, []);
-
-  const ensureTexture = useCallback(
-    (mbsPath: string, texId: number) => {
-      void ensureTextureAsync(mbsPath, texId);
-    },
-    [ensureTextureAsync],
-  );
-
-  useEffect(() => {
-    if (!scene) return;
-    let cancelled = false;
-
-    const referenced = new Set<number>();
-    for (const keyframe of scene.keyframe) {
-      for (const layer of keyframe?.layers ?? []) {
-        if (layer?.texId !== null && layer?.texId !== undefined) referenced.add(layer.texId);
-      }
-    }
-    const ids = referenced.size > 0 ? [...referenced] : scene.atlas.map((frame) => frame.texId);
-    void (async () => {
-      for (const texId of ids) {
-        if (cancelled) return;
-        await ensureTextureAsync(scene.mbsPath, texId);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [scene, ensureTextureAsync]);
 
   const bonesOf = useCallback((index: number): SceneAttach[] => {
     return sceneRef.current?.skeletons[index]?.bones ?? [];
@@ -356,47 +270,7 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
         }
         created = renderer;
         rendererRef.current = renderer;
-
-        const canvas = renderer.canvas;
-        const onWheel = (event: WheelEvent) => {
-          event.preventDefault();
-          renderer.zoomAt(event.deltaY < 0 ? 1.12 : 1 / 1.12);
-          setZoomLabel(renderer.getCamera().zoom);
-        };
-        let lastX = 0;
-        let lastY = 0;
-        let dragging = false;
-        const onDown = (event: PointerEvent) => {
-          dragging = true;
-          lastX = event.clientX;
-          lastY = event.clientY;
-          canvas.dataset.panning = "true";
-          canvas.setPointerCapture(event.pointerId);
-        };
-        const onMove = (event: PointerEvent) => {
-          if (!dragging) return;
-          renderer.panBy(event.clientX - lastX, event.clientY - lastY);
-          lastX = event.clientX;
-          lastY = event.clientY;
-        };
-        const onUp = () => {
-          dragging = false;
-          canvas.dataset.panning = "false";
-        };
-        canvas.addEventListener("wheel", onWheel, { passive: false });
-        canvas.addEventListener("pointerdown", onDown);
-        canvas.addEventListener("pointermove", onMove);
-        canvas.addEventListener("pointerup", onUp);
-        canvas.addEventListener("pointercancel", onUp);
-
-        const detachListeners = () => {
-          canvas.removeEventListener("wheel", onWheel);
-          canvas.removeEventListener("pointerdown", onDown);
-          canvas.removeEventListener("pointermove", onMove);
-          canvas.removeEventListener("pointerup", onUp);
-          canvas.removeEventListener("pointercancel", onUp);
-        };
-        detach = detachListeners;
+        detach = attachCanvasControls(renderer.canvas, renderer, setZoomLabel);
 
         if (sceneRef.current) fitScene();
         else setZoomLabel(renderer.getCamera().zoom);
@@ -433,11 +307,9 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
     playheadRef.current.dirty = true;
 
     return () => {
-      for (const texture of texturesRef.current.values()) texture.destroy(true);
-      texturesRef.current.clear();
-      inflightTexRef.current.clear();
+      disposeTextures();
     };
-  }, [scene, fitScene]);
+  }, [scene, fitScene, disposeTextures]);
 
   function selectSkeleton(index: number) {
     const playhead = playheadRef.current;
@@ -526,8 +398,7 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
       <div className="flex flex-1 items-center justify-center p-4 font-mono text-sm text-base-content/50">{t("common.empty")}</div>
     );
 
-  const total = hud.frames;
-  const currentLayers: SceneLayer[] = resolveBones(
+  const currentLayers = resolveBones(
     scene,
     scene.skeletons[skeletonIndex]?.bones ?? [],
     playheadRef.current.bones,
@@ -544,246 +415,36 @@ export function ScenePlayer({ path, tag }: { path: string; tag: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex flex-none items-center gap-1.5 border-b border-base-300 bg-base-200 px-2 py-1.5">
-        <select
-          className="select select-xs"
-          value={skeletonIndex}
-          onChange={(event) => selectSkeleton(Number(event.target.value))}
-          title={t("scene.skeletonGroup", { count: scene.skeletons.length })}
-        >
-          {scene.skeletons.map((item, index) => (
-            <option key={index} value={index}>
-              {item.name || t("scene.skeletonName", { index })} · {t("scene.bones", { count: item.bones.length })}
-            </option>
-          ))}
-        </select>
-
-        <button className="btn btn-xs" onClick={togglePlay} disabled={total === 0}>
-          {playing ? t("common.pause") : t("common.play")}
-        </button>
-        <button className="btn btn-xs" onClick={() => seek(hud.frame - 1)} title={t("video.prevFrame")}>
-          ◀
-        </button>
-        <button
-          className="btn btn-xs"
-          onClick={() => seek(Math.min(total - 1, hud.frame + 1))}
-          title={t("video.nextFrame")}
-        >
-          ▶
-        </button>
-
-        <select
-          className="select select-xs"
-          value={speed}
-          onChange={(event) => setSpeed(Number(event.target.value))}
-          title={t("scene.speed")}
-        >
-          {[0.25, 0.5, 1, 2, 4].map((value) => (
-            <option key={value} value={value}>
-              {value}×
-            </option>
-          ))}
-        </select>
-
-        <div className="flex-1" />
-        <span className="font-mono text-[11px] text-base-content/60">
-          {t("scene.hud", { frame: hud.frame + 1, total, time: hud.time, bones: hud.bones, loop: loopId })}
-        </span>
-      </div>
-
-      <div
-        className="relative min-h-0 flex-1 cursor-grab overflow-hidden bg-base-200 active:cursor-grabbing"
-        ref={wrapRef}
-        style={{
-          backgroundImage:
-            "repeating-conic-gradient(color-mix(in oklab, currentColor 12%, transparent) 0% 25%, transparent 0% 50%)",
-          backgroundSize: "16px 16px",
-        }}
-      >
-        <div className="pointer-events-none absolute left-2 top-2 flex gap-1.5">
-          <span className="badge badge-sm bg-base-100/90">{Math.round(zoomLabel * 100)}%</span>
-          <span className="badge badge-sm bg-base-100/90">{hud.layerCount} layers</span>
-          {hud.attach && (
-            <span className="badge badge-sm badge-success">
-              {hud.attach.kind} {hud.attach.id}
-            </span>
-          )}
-          {textureError && (
-            <span className="badge badge-sm badge-error" title={textureError}>
-              {t("scene.textureFailed")}
-            </span>
-          )}
-        </div>
-      </div>
-
-      <div className="flex flex-none flex-col gap-1.5 border-t border-base-300 bg-base-200 px-2 py-1.5">
-        <div
-          className="relative h-6 cursor-pointer border border-base-300 bg-base-100"
-          onPointerDown={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            const ratio = Math.min(0.999, Math.max(0, (event.clientX - rect.left) / rect.width));
-            seek(Math.floor(ratio * total));
-          }}
-        >
-          {total > 0 &&
-            total <= 240 &&
-            Array.from({ length: total }, (_, index) => (
-              <div
-                key={index}
-                className="absolute inset-y-0 w-px bg-base-300"
-                style={{ left: `${(index / total) * 100}%` }}
-              />
-            ))}
-          {loopId >= 0 && total > 0 && (
-            <div
-              className="absolute inset-y-0 w-px bg-warning"
-              style={{ left: `${(loopId / total) * 100}%` }}
-              title={t("scene.loopStart")}
-            />
-          )}
-          <div
-            className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-primary shadow-md"
-            style={{ left: `${total > 0 ? (hud.frame / total) * 100 : 0}%` }}
-          />
-        </div>
-      </div>
-
-      <details className="collapse collapse-arrow shrink-0 border-t border-base-300 bg-base-200">
-        <summary className="collapse-title font-mono text-xs text-base-content/60">
-          {t("scene.layers", { count: currentLayers.length })}
-        </summary>
-        <div className="collapse-content">
-          {currentLayers.length === 0 && (
-            <div className="font-mono text-xs text-base-content/50">{t("scene.noLayers")}</div>
-          )}
-          <div className="max-h-56 overflow-y-auto">
-            {currentLayers.map((layer, index) => (
-              <LayerRow key={index} index={index} layer={layer} filter={filter} onToggle={toggleLayer} />
-            ))}
-          </div>
-
-          <div className="mt-1 font-mono text-[10px] leading-tight text-base-content/40">
-            {t("scene.layerHint")}
-          </div>
-          <div className="mt-2 border-t border-base-300 pt-1.5">
-            <ToggleRow label={t("scene.hitbox")} checked={showHitbox} onChange={setShowHitbox} />
-            <ToggleRow label={t("scene.outline")} checked={showOutline} onChange={setShowOutline} />
-            <ToggleRow label={t("scene.tint")} checked={applyTint} onChange={setApplyTint} />
-          </div>
-
-          <div className="mt-1 border-t border-base-300 pt-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] text-base-content/60">
-                {t("scene.attributes", { count: attributeBits.length })}
-              </span>
-              {(hiddenLayers.size > 0 || attributeMask.size > 0) && (
-                <button className="btn btn-ghost btn-xs" onClick={showEverything}>
-                  {t("scene.showEverything")}
-                </button>
-              )}
-            </div>
-            {attributeBits.length === 0 ? (
-              <div className="font-mono text-[11px] text-base-content/40">{t("scene.noAttributes")}</div>
-            ) : (
-              attributeBits.map(([bit, count]) => (
-                <label
-                  key={bit}
-                  className="flex cursor-pointer items-center gap-1.5 py-0.5 font-mono text-[11px]"
-                  title={t("scene.attributeHint")}
-                >
-                  <input
-                    type="checkbox"
-                    className="checkbox checkbox-xs"
-                    checked={attributeMask.has(bit)}
-                    onChange={() => toggleAttribute(bit)}
-                  />
-                  <span className={attributeMask.has(bit) ? "text-base-content" : "text-base-content/60"}>
-                    {bit} · {count}
-                  </span>
-                </label>
-              ))
-            )}
-          </div>
-        </div>
-      </details>
-    </div>
-  );
-}
-
-function positionsOf(quad: number[], matrix: number[]): Float32Array {
-  const out = new Float32Array(8);
-  const points = quadPoints(quad, matrix);
-  for (let index = 0; index < points.length; index += 1) {
-    out[index * 2] = points[index][0];
-    out[index * 2 + 1] = points[index][1];
-  }
-  return out;
-}
-
-function LayerRow({
-  index,
-  layer,
-  filter,
-  onToggle,
-}: {
-  index: number;
-  layer: SceneLayer;
-  filter: LayerFilter;
-  onToggle: (key: string) => void;
-}) {
-  const fog = layer.fog?.[0] ?? null;
-  const key = layerKey(layer);
-  const visible = layerVisible(layer, filter);
-  const bits = layer.attribute?.join(" ") ?? null;
-  const detail = [
-    `tex ${layer.texId ?? "-"}`,
-    `b${layer.blendId}`,
-    layer.flags,
-    bits,
-    layer.colorize,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <div
-      className={`flex items-center gap-1.5 border-b border-base-300 px-1 py-0.5 font-mono text-[11px] text-base-content/80 ${
-        visible ? "" : "opacity-40"
-      }`}
-    >
-      <input
-        type="checkbox"
-        className="checkbox checkbox-xs shrink-0"
-        checked={!filter.hidden.has(key)}
-        onChange={() => onToggle(key)}
-        title={visible ? t("scene.hideLayer") : t("scene.showLayer")}
+      <Transport
+        scene={scene}
+        skeletonIndex={skeletonIndex}
+        selectSkeleton={selectSkeleton}
+        playing={playing}
+        togglePlay={togglePlay}
+        seek={seek}
+        speed={speed}
+        setSpeed={setSpeed}
+        hud={hud}
+        loopId={loopId}
       />
-      <span className="size-2 shrink-0 border border-base-300" style={{ background: fog ?? "transparent" }} />
-      <span className="w-6 shrink-0 text-base-content/50">{index}</span>
-      <span className="min-w-0 truncate" title={detail}>
-        {detail}
-      </span>
-    </div>
-  );
-}
-
-function ToggleRow({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (next: boolean) => void;
-}) {
-  return (
-    <label className="flex cursor-pointer items-center gap-1.5 py-0.5 font-mono text-[11px]">
-      <input
-        type="checkbox"
-        className="toggle toggle-xs"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
+      <CanvasStage wrapRef={wrapRef} zoomLabel={zoomLabel} hud={hud} textureError={textureError} />
+      <Timeline total={hud.frames} loopId={loopId} frame={hud.frame} seek={seek} />
+      <LayerPanel
+        currentLayers={currentLayers}
+        filter={filter}
+        toggleLayer={toggleLayer}
+        showHitbox={showHitbox}
+        setShowHitbox={setShowHitbox}
+        showOutline={showOutline}
+        setShowOutline={setShowOutline}
+        applyTint={applyTint}
+        setApplyTint={setApplyTint}
+        attributeBits={attributeBits}
+        hiddenLayers={hiddenLayers}
+        attributeMask={attributeMask}
+        toggleAttribute={toggleAttribute}
+        showEverything={showEverything}
       />
-      <span className={checked ? "" : "text-base-content/50"}>{label}</span>
-    </label>
+    </div>
   );
 }

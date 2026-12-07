@@ -1,201 +1,32 @@
 import { create } from "zustand";
 
 import { t } from "../i18n";
-import {
-  api,
-  type DirEntry,
-  type FileEntry,
-  type FileMeta,
-  type FormatInfo,
-  type IndexStatus,
-  type SearchResult,
-} from "../lib/ipc";
+import { api } from "../lib/ipc";
 import { clearThumbUrls } from "../lib/thumbCache";
 import {
   chainFor,
   columnFrom,
   emptyColumn,
   isArchivePath,
-  parentOf,
   step,
   withSelection,
   type Column,
   type Row,
 } from "../components/columns/model";
-
-export type SearchScope = "dir" | "all";
-
-interface State {
-  root: string | null;
-  rootIsArchive: boolean;
-
-  columns: Column[];
-  activeColumn: number;
-
-  dir: string | null;
-  parent: string | null;
-  dirs: DirEntry[];
-  files: FileEntry[];
-  hiddenFiles: number;
-  warnings: string[];
-  listingPhase: "idle" | "loading" | "ready" | "error";
-  listingError: string | null;
-
-  history: string[];
-  historyIndex: number;
-
-  previewPath: string | null;
-  previewIsDir: boolean;
-  selectedPath: string | null;
-  selectedPaths: string[];
-  meta: FileMeta | null;
-  metaPhase: "idle" | "loading" | "ready" | "error";
-
-  openedPath: string | null;
-  openedViewer: string | null;
-
-  columnWidths: number[];
-
-  availableFormats: FormatInfo[];
-  formatFilter: string[];
-  query: string;
-  scope: SearchScope;
-  search: SearchResult | null;
-  searchPhase: "idle" | "loading" | "ready" | "error";
-  index: IndexStatus;
-
-  cacheEpoch: number;
-}
-
-interface Actions {
-  openRoot(): Promise<void>;
-  openArchive(): Promise<void>;
-  navigate(path: string): Promise<void>;
-  back(): void;
-  forward(): void;
-  up(): Promise<void>;
-  reload(): Promise<void>;
-
-  selectRow(index: number, path: string): void;
-  selectSibling(delta: number): void;
-  enterRow(index: number): void;
-  setActiveColumn(index: number): void;
-
-  select(path: string | null): void;
-  open(path: string): void;
-  unpin(): void;
-  close(): void;
-  setViewerTab(id: string): void;
-
-  setColumnWidth(index: number, width: number): void;
-
-  loadFormats(): Promise<void>;
-  toggleFormat(ext: string): void;
-  clearFormats(): void;
-  setQuery(query: string): void;
-  setScope(scope: SearchScope): void;
-  refreshIndex(): void;
-  refreshCache(): Promise<void>;
-}
-
-export type LibraryState = State & Actions;
-
-const EMPTY_INDEX: IndexStatus = { state: "idle", count: 0, root: null, error: null };
-const SEARCH_DEBOUNCE = 180;
-const INDEX_POLL = 400;
-const COLUMN_WIDTH = 240;
-const WIDTH_KEY = "vw-column-widths";
+import {
+  initialState,
+  saveWidths,
+  mirror,
+  EMPTY_INDEX,
+  INDEX_POLL,
+  SEARCH_DEBOUNCE,
+  COLUMN_WIDTH,
+  type LibraryState,
+} from "./libraryStore/state";
 
 let seq = 0;
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 let indexTimer: ReturnType<typeof setInterval> | null = null;
-
-function loadWidths(): number[] {
-  try {
-    const raw = localStorage.getItem(WIDTH_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((value) => typeof value === "number") : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveWidths(widths: number[]) {
-  try {
-    localStorage.setItem(WIDTH_KEY, JSON.stringify(widths.slice(0, 16)));
-  } catch {
-    /* ignore */
-  }
-}
-
-const initialState: State = {
-  root: null,
-  rootIsArchive: false,
-  columns: [],
-  activeColumn: 0,
-  dir: null,
-  parent: null,
-  dirs: [],
-  files: [],
-  hiddenFiles: 0,
-  warnings: [],
-  listingPhase: "idle",
-  listingError: null,
-  history: [],
-  historyIndex: -1,
-  previewPath: null,
-  previewIsDir: false,
-  selectedPath: null,
-  selectedPaths: [],
-  meta: null,
-  metaPhase: "idle",
-  openedPath: null,
-  openedViewer: null,
-  columnWidths: loadWidths(),
-  availableFormats: [],
-  formatFilter: [],
-  query: "",
-  scope: "all",
-  search: null,
-  searchPhase: "idle",
-  index: EMPTY_INDEX,
-  cacheEpoch: 0,
-};
-
-function mirror(columns: Column[]): Partial<State> {
-  const last = columns[columns.length - 1];
-  if (!last) return {};
-  const dirs: DirEntry[] = last.entries
-    .filter((row) => row.isDir)
-    .map((row) => ({ path: row.path, name: row.name, kind: row.kind }));
-  const files: FileEntry[] = last.entries
-    .filter((row) => !row.isDir)
-    .map((row) => ({
-      path: row.path,
-      name: row.name,
-      ext: row.ext,
-      size: row.size,
-      mtimeMs: row.mtimeMs,
-      kind: row.kind ?? "text",
-      label: row.label,
-      icon: row.icon,
-      viewers: row.viewers,
-      hasThumb: row.hasThumb,
-    }));
-
-  return {
-    dir: last.dir,
-    parent: parentOf(last.dir),
-    dirs,
-    files,
-    hiddenFiles: last.hiddenFiles,
-    warnings: last.warnings,
-    listingPhase: last.phase,
-    listingError: last.error,
-    activeColumn: columns.length - 1,
-  };
-}
 
 export const useLibraryStore = create<LibraryState>((set, get) => {
   async function loadColumn(dir: string): Promise<Column> {
@@ -600,6 +431,5 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     },
   };
 });
-
 export const COLUMN_WIDTH_DEFAULT = COLUMN_WIDTH;
 export { isArchivePath };
