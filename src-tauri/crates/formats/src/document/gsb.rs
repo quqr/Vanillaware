@@ -151,6 +151,36 @@ fn name(op: u32) -> &'static str {
     }
 }
 
+/// Mnemonic of an opcode, empty when the interpreter gives it no name.
+pub fn mnemonic(op: u32) -> &'static str {
+    name(op)
+}
+
+/// The role a string plays, judged only by its extension. `None` means the
+/// string is not a file name at all - an actor alias, a label, a message key.
+pub fn asset_role(text: &str) -> Option<&'static str> {
+    let lower = text.to_ascii_lowercase();
+    let dot = lower.rfind('.')?;
+    Some(match &lower[dot + 1..] {
+        "gsb" => "script",
+        "txt" => "text",
+        "mbs" | "mbp" => "model",
+        "ftx" | "ftp" => "texture",
+        "fsb" => "animation",
+        "otm" => "object",
+        "mpd" => "background",
+        "vs2" => "voice",
+        _ => return None,
+    })
+}
+
+/// The CRC stored in the header and the one the payload actually hashes to.
+pub fn crc_status(bytes: &[u8]) -> (u32, u32) {
+    let stored = rdr::u32_at(bytes, 8).unwrap_or(0);
+    let computed = bytes.get(HEADER..).map(crc32).unwrap_or(0);
+    (stored, computed)
+}
+
 /// Control-flow ops, taken from the interpreter's own switch: the three that
 /// redirect the cursor (`0x8002` absolute, `0x8003` conditional, `0x802b` via a
 /// table), the `0x8006` comparison that feeds `0x8003`, the `0x8013` script
@@ -636,21 +666,8 @@ pub fn graph(bytes: &[u8], path: &Path) -> FileGraphDto {
     let program = decode_stream(bytes);
     let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for text in &program.strings {
-        let lower = text.to_ascii_lowercase();
-        let Some(dot) = lower.rfind('.') else {
+        let Some(role) = asset_role(text) else {
             continue;
-        };
-        let ext = &lower[dot + 1..];
-        let role = match ext {
-            "gsb" => "script",
-            "txt" => "text",
-            "mbs" | "mbp" => "model",
-            "ftx" | "ftp" => "texture",
-            "fsb" => "animation",
-            "otm" => "object",
-            "mpd" => "background",
-            "vs2" => "voice",
-            _ => continue,
         };
         if !seen.insert(text.clone()) {
             continue;

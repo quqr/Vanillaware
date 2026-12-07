@@ -718,73 +718,25 @@ fn otm(bytes: &[u8]) -> Projection {
     out
 }
 
-/// GSB is a drama/RTS script: a 0x20 byte header, then `[u32 opcode][args]`
-/// with inline strings. The useful view is where the code spends its bytes, so
-/// plot one band per handler role (control / state / text / world / other) with
-/// x proportional to the instruction offset.
-fn gsb_map(bytes: &[u8]) -> Option<ColorMap> {
-    const WIDTH: usize = 720;
-    const BAND: usize = 22;
-    const BANDS: usize = 3;
-    const HEIGHT: usize = BAND * BANDS;
-    if bytes.len() <= 0x20 {
-        return None;
-    }
-    let program = super::document::gsb::decode_stream(bytes);
-    if program.is_empty() {
-        return None;
-    }
-    let total = bytes.len();
-    let mut rgba = vec![0u8; WIDTH * HEIGHT * 4];
-    for pixel in rgba.chunks_exact_mut(4) {
-        pixel.copy_from_slice(&[12, 14, 20, 255]);
-    }
-    for y in 0..HEIGHT {
-        if y % BAND == 0 {
-            for x in 0..WIDTH {
-                put(&mut rgba, (y * WIDTH + x) * 4, [38, 42, 54]);
-            }
-        }
-    }
-    for (index, (at, _op, _)) in program.ops().enumerate() {
-        let slot = program.band(index);
-        let x = (at * WIDTH / total).min(WIDTH - 1);
-        let hue = [8.0, 48.0, 205.0][slot];
-        for y in slot * BAND + 2..(slot + 1) * BAND - 1 {
-            put(&mut rgba, (y * WIDTH + x) * 4, hsv(hue, 0.62, 0.88));
-        }
-    }
-    let legend = format!(
-        "Code map, x proportional to the instruction offset over {} bytes: {} instructions, {} strings. Bands from the top: {} - control is the interpreter's jump/call/return group, name marks an instruction that carries a string, data is numeric-only.",
-        total,
-        program.len(),
-        program.strings.len(),
-        (0..BANDS)
-            .map(super::document::gsb::band_label)
-            .collect::<Vec<_>>()
-            .join(" / ")
-    );
-    Some(ColorMap {
-        width: WIDTH as u32,
-        height: HEIGHT as u32,
-        rgba,
-        legend,
-    })
-}
-
+/// GSB is the bytecode GrimGrimoire runs its drama scenes with: a 0x20 byte
+/// header, then `[u32 opcode][args]` with strings inline. The interpreter
+/// (`FUN_7100012e34`) only names its control-flow ops, so the readable part is
+/// not the opcode stream but the cast and the assets the script names, plus
+/// where the flow branches. The view is ordered that way.
 fn gsb(bytes: &[u8]) -> Projection {
-    let mut out = Projection::new("GSB drama script");
+    use super::document::gsb as bytecode;
+
+    let mut out = Projection::new("GSB script");
     if bytes.len() < 0x20 {
         out.note = Some("shorter than the 0x20 byte header".into());
         return out;
     }
-    let version = rdr::u32_at(bytes, 0).unwrap_or(0);
-    let stored = rdr::u32_at(bytes, 8).unwrap_or(0);
-    let program = super::document::gsb::decode_stream(bytes);
 
+    let program = bytecode::decode_stream(bytes);
+    let (stored, computed) = bytecode::crc_status(bytes);
     out.note = Some(format!(
-        "version {:#04x} / {} instructions / {} strings / {} B of code{}",
-        version & 0xff,
+        "GrimGrimoire drama bytecode / version {:#04x} / {} steps / {} strings / {} B of code{}",
+        rdr::u32_at(bytes, 0).unwrap_or(0) & 0xff,
         program.len(),
         program.strings.len(),
         bytes.len() - 0x20,
@@ -794,62 +746,134 @@ fn gsb(bytes: &[u8]) -> Projection {
         }
     ));
 
-    let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
-    for (_, op, _) in program.ops() {
-        *counts.entry(op).or_insert(0) += 1;
+    let steps: BTreeMap<usize, usize> = program
+        .instructions
+        .iter()
+        .enumerate()
+        .map(|(index, instr)| (instr.at, index))
+        .collect();
+
+    let mut named: Vec<Vec<String>> = Vec::new();
+    let mut files = 0usize;
+    for instr in &program.instructions {
+        for text in &instr.strings {
+            let role = bytecode::asset_role(text);
+            if role.is_some() {
+                files += 1;
+            }
+            named.push(vec![
+                format!("{:#06x}", instr.at),
+                role.unwrap_or("-").to_string(),
+                text.clone(),
+            ]);
+        }
     }
-    let mut ordered: Vec<(u32, usize)> = counts.into_iter().collect();
-    ordered.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let mut hist: Vec<Vec<String>> = Vec::new();
-    for (op, count) in ordered.iter().take(28) {
-        hist.push(vec![
-            format!("{op:#06x}"),
-            super::document::gsb::band_label(super::document::gsb::band(*op, false)).to_string(),
-            count.to_string(),
-        ]);
-    }
-    let total = ordered.len() as u64;
+    let total = named.len() as u64;
+    named.truncate(400);
     out.sections.push(Section::new(
-        "Opcodes",
-        &["opcode", "band", "count"],
-        hist,
+        "Script",
+        &["at", "role", "text"],
+        named,
         total,
     ));
 
-    let mut head: Vec<Vec<String>> = Vec::new();
-    for index in 0..program.len().min(60) {
-        let (at, op, _) = program.ops().nth(index).unwrap_or((0, 0, 0));
-        let args = program.args(index).unwrap_or(&[]).join(", ");
-        head.push(vec![
-            format!("{at:#06x}"),
-            format!("{op:#06x}"),
-            super::document::gsb::band_label(program.band(index)).to_string(),
-            args,
+    let mut flow: Vec<Vec<String>> = Vec::new();
+    for instr in &program.instructions {
+        if !bytecode::is_control(instr.op) {
+            continue;
+        }
+        let mut target = String::new();
+        if matches!(instr.op, 0x8002 | 0x8003 | 0x802b) {
+            if let Some(raw) = rdr::u32_at(bytes, instr.at + 4) {
+                // The operand counts from the start of the code, 0x20: every one
+                // of the 780 jumps in the corpus lands on a step with this base.
+                let at = 0x20 + raw as usize;
+                target = match steps.get(&at) {
+                    Some(index) => format!("@{at:#06x} step {index}"),
+                    None if (0x20..bytes.len()).contains(&at) => format!("@{at:#06x} (no step)"),
+                    None => format!("{raw}"),
+                };
+            }
+        }
+        if target.is_empty() {
+            target = instr.strings.join(" ");
+        }
+        flow.push(vec![format!("{:#06x}", instr.at), instr.label(), target]);
+    }
+    let total = flow.len() as u64;
+    flow.truncate(400);
+    out.sections
+        .push(Section::new("Flow", &["at", "op", "target"], flow, total));
+
+    let mut code: Vec<Vec<String>> = Vec::new();
+    for instr in program.instructions.iter().take(400) {
+        let op = match bytecode::mnemonic(instr.op) {
+            "" => format!("{:#06x}", instr.op),
+            value => format!("{value} {:#06x}", instr.op),
+        };
+        code.push(vec![
+            format!("{:#06x}", instr.at),
+            op,
+            instr.args.join(", "),
         ]);
     }
-    let code_total = program.len() as u64;
+    let total = program.len() as u64;
+    out.sections
+        .push(Section::new("Code", &["at", "op", "args"], code, total));
+
+    let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
+    for instr in &program.instructions {
+        *counts.entry(instr.op).or_insert(0) += 1;
+    }
+    let mut ordered: Vec<(u32, usize)> = counts.into_iter().collect();
+    ordered.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let tally: Vec<Vec<String>> = ordered
+        .iter()
+        .take(24)
+        .map(|(op, count)| {
+            vec![
+                format!("{op:#06x}"),
+                match bytecode::mnemonic(*op) {
+                    "" => "-".to_string(),
+                    value => value.to_string(),
+                },
+                count.to_string(),
+            ]
+        })
+        .collect();
+    let total = ordered.len() as u64;
     out.sections.push(Section::new(
-        "Code",
-        &["at", "op", "band", "args"],
-        head,
-        code_total,
+        "Opcodes",
+        &["opcode", "name", "count"],
+        tally,
+        total,
     ));
 
-    if !program.strings.is_empty() {
-        let rows: Vec<Vec<String>> = program
-            .strings
-            .iter()
-            .take(200)
-            .enumerate()
-            .map(|(index, text)| vec![index.to_string(), text.clone()])
-            .collect();
-        let total = program.strings.len() as u64;
-        out.sections
-            .push(Section::new("Strings", &["#", "text"], rows, total));
-    }
+    let head = vec![
+        vec![
+            "version".to_string(),
+            format!("{:#04x}", rdr::u32_at(bytes, 0).unwrap_or(0) & 0xff),
+        ],
+        vec![
+            "crc".to_string(),
+            format!(
+                "{stored:08x} ({})",
+                if stored == computed { "ok" } else { "mismatch" }
+            ),
+        ],
+        vec![
+            "code".to_string(),
+            format!("{} B from 0x20", bytes.len() - 0x20),
+        ],
+        vec!["steps".to_string(), program.len().to_string()],
+        vec![
+            "strings".to_string(),
+            format!("{} ({files} name a file)", program.strings.len()),
+        ],
+    ];
+    out.sections
+        .push(Section::new("Header", &["field", "value"], head, 5));
 
-    out.color = gsb_map(bytes);
-    let _ = stored;
     out
 }
 

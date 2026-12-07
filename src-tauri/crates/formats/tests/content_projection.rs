@@ -295,3 +295,46 @@ fn mpd_switches_to_the_atlas_when_every_panel_shares_one_rect() {
         layout.legend
     );
 }
+
+fn gsb_bytes() -> Vec<u8> {
+    let mut bytes = vec![0u8; 0x20];
+    bytes[0..4].copy_from_slice(&0x56u32.to_le_bytes());
+    // 0x8022 "A.GSB": opcode word, then the string padded to 8 bytes.
+    bytes.extend_from_slice(&0x8022u32.to_le_bytes());
+    bytes.extend_from_slice(b"A.GSB\0\0\0");
+    // 0x8002 jump, operand counted from the start of the code (0x20).
+    bytes.extend_from_slice(&0x8002u32.to_le_bytes());
+    bytes.extend_from_slice(&0x14u32.to_le_bytes());
+    bytes.extend_from_slice(&0x8027u32.to_le_bytes());
+    bytes.extend_from_slice(&0xffff_ffffu32.to_le_bytes());
+    bytes
+}
+
+#[test]
+fn gsb_shows_cast_before_opcodes() {
+    let projection = project(&gsb_bytes(), "gsb").expect("gsb must expose a content view");
+    let titles: Vec<&str> = projection
+        .sections
+        .iter()
+        .map(|section| section.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Script", "Flow", "Code", "Opcodes", "Header"]);
+
+    let script = &projection.sections[0];
+    assert_eq!(script.rows[0], ["0x0020", "script", "A.GSB"]);
+
+    let flow = &projection.sections[1];
+    assert_eq!(flow.rows.len(), 3, "one jump, one ret, one halt");
+    assert_eq!(flow.rows[0][1], "jmp 0x8002");
+    assert_eq!(flow.rows[0][2], "@0x0034 step 2");
+
+    assert_eq!(projection.sections[2].rows.len(), 4, "four instructions");
+    assert!(projection.color.is_none(), "no invented code map");
+}
+
+#[test]
+fn gsb_marks_a_short_file_instead_of_guessing() {
+    let projection = project(&[0u8; 0x10], "gsb").expect("still a view");
+    assert!(projection.sections.is_empty());
+    assert!(projection.note.unwrap_or_default().contains("0x20"));
+}
