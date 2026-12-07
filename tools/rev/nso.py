@@ -1,7 +1,11 @@
+import os
 import struct
 
-BASE = 0x7000000000
-NSO = r"F:/Codes/UNICORN OVERLORD/extract/160d1db236ac9d15b509ef661bf18b7b_NCA/0/main"
+BASE = int(os.environ.get("VW_BASE", "0x7000000000"), 0)
+NSO = os.environ.get(
+    "VW_NSO",
+    r"F:/Codes/UNICORN OVERLORD/extract/160d1db236ac9d15b509ef661bf18b7b_NCA/0/main",
+)
 
 DT_NULL, DT_NEEDED, DT_PLTRELSZ, DT_HASH, DT_STRTAB, DT_SYMTAB, DT_RELA, DT_RELASZ = 0, 1, 2, 4, 5, 6, 7, 8
 DT_STRSZ, DT_JMPREL, DT_RELACOUNT = 10, 23, 0x6FFFFFF9

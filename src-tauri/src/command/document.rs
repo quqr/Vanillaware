@@ -129,6 +129,7 @@ pub async fn doc_graph(state: State<'_, AppState>, path: String) -> Result<FileG
             "rsc" => formats::document::rsc::graph(&bytes, &real),
             "otm" => formats::document::otm::graph(&bytes, &real),
             "bbs" => formats::document::bbs::graph(&bytes, &real),
+            "gsb" => formats::document::gsb::graph(&bytes, &real),
             other => {
                 return Err(format!("{other} has no reference graph"));
             }

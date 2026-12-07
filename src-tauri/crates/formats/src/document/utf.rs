@@ -26,6 +26,7 @@ pub struct Table {
     pub at: usize,
     pub rows: usize,
     pub row_width: usize,
+    pub stride: usize,
     pub row_count: usize,
     pub string_pool: usize,
     pub data_pool: usize,
@@ -126,10 +127,25 @@ pub fn parse_table(bytes: &[u8], at: usize) -> Option<Table> {
         });
     }
 
+    let mut stride = row_width;
+    let computed: usize = columns
+        .iter()
+        .filter(|col| col.row_storage)
+        .map(|col| col.size)
+        .sum();
+    let span = string_pool.saturating_sub(rows);
+    if row_count > 0
+        && row_width.saturating_mul(row_count) != span
+        && computed.saturating_mul(row_count) == span
+    {
+        stride = span / row_count;
+    }
+
     Some(Table {
         at,
         rows,
         row_width,
+        stride,
         row_count,
         string_pool: at + string_pool,
         data_pool: at + data_pool,
@@ -269,14 +285,24 @@ pub fn append(builder: &mut Builder, root: u32, bytes: &[u8]) -> usize {
         builder.field(node, "columns", table.columns.len().to_string());
         builder.field(node, "rows", table.row_count.to_string());
         builder.field(node, "rowWidth", table.row_width.to_string());
+        if table.stride != table.row_width {
+            builder.field(node, "rowStride", table.stride.to_string());
+            builder.mark(node, DocMark::Warn).warn(format!(
+                "table[{index}] header says {0} byte rows but the string pool at {1:#x} leaves {2} bytes for {3} rows",
+                table.row_width,
+                table.string_pool,
+                table.stride * table.row_count,
+                table.row_count
+            ));
+        }
 
         let computed = table.computed_width();
-        if computed == table.row_width {
+        if computed == table.stride {
             width_ok += 1;
         } else {
             builder.mark(node, DocMark::Warn).warn(format!(
                 "table[{index}] row width {computed} != declared {}",
-                table.row_width
+                table.stride
             ));
         }
 
@@ -308,7 +334,7 @@ pub fn append(builder: &mut Builder, root: u32, bytes: &[u8]) -> usize {
         let rows = builder.array(node, Some("rows"), format!("Rows ({})", table.row_count));
         let shown = table.row_count.min(MAX_ROWS_SHOWN);
         for row_index in 0..shown {
-            let at = table.rows_at() + row_index * table.row_width;
+            let at = table.rows_at() + row_index * table.stride;
             let row = builder.group(rows, Some(&row_index.to_string()), format!("[{row_index}]"));
             let mut cursor = at;
             for (column_index, column) in table.columns.iter().enumerate() {

@@ -101,6 +101,8 @@ pub fn project(bytes: &[u8], ext: &str) -> Option<Projection> {
         "orb" => Some(orb(bytes)),
         "bst" => Some(bst(bytes)),
         "otm" => Some(otm(bytes)),
+        "gsb" => Some(gsb(bytes)),
+        "bin" => Some(bin(bytes)),
         _ => None,
     }
 }
@@ -710,6 +712,197 @@ fn otm(bytes: &[u8]) -> Projection {
     out.sections.push(Section::new(
         "Payload",
         &["#", "hex", "u32", "f32"],
+        rows,
+        total,
+    ));
+    out
+}
+
+/// GSB is a drama/RTS script: a 0x20 byte header, then `[u32 opcode][args]`
+/// with inline strings. The useful view is where the code spends its bytes, so
+/// plot one band per handler role (control / state / text / world / other) with
+/// x proportional to the instruction offset.
+fn gsb_map(bytes: &[u8]) -> Option<ColorMap> {
+    const WIDTH: usize = 720;
+    const BAND: usize = 22;
+    const BANDS: usize = 3;
+    const HEIGHT: usize = BAND * BANDS;
+    if bytes.len() <= 0x20 {
+        return None;
+    }
+    let program = super::document::gsb::decode_stream(bytes);
+    if program.is_empty() {
+        return None;
+    }
+    let total = bytes.len();
+    let mut rgba = vec![0u8; WIDTH * HEIGHT * 4];
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel.copy_from_slice(&[12, 14, 20, 255]);
+    }
+    for y in 0..HEIGHT {
+        if y % BAND == 0 {
+            for x in 0..WIDTH {
+                put(&mut rgba, (y * WIDTH + x) * 4, [38, 42, 54]);
+            }
+        }
+    }
+    for (index, (at, _op, _)) in program.ops().enumerate() {
+        let slot = program.band(index);
+        let x = (at * WIDTH / total).min(WIDTH - 1);
+        let hue = [8.0, 48.0, 205.0][slot];
+        for y in slot * BAND + 2..(slot + 1) * BAND - 1 {
+            put(&mut rgba, (y * WIDTH + x) * 4, hsv(hue, 0.62, 0.88));
+        }
+    }
+    let legend = format!(
+        "Code map, x proportional to the instruction offset over {} bytes: {} instructions, {} strings. Bands from the top: {} - control is the interpreter's jump/call/return group, name marks an instruction that carries a string, data is numeric-only.",
+        total,
+        program.len(),
+        program.strings.len(),
+        (0..BANDS)
+            .map(super::document::gsb::band_label)
+            .collect::<Vec<_>>()
+            .join(" / ")
+    );
+    Some(ColorMap {
+        width: WIDTH as u32,
+        height: HEIGHT as u32,
+        rgba,
+        legend,
+    })
+}
+
+fn gsb(bytes: &[u8]) -> Projection {
+    let mut out = Projection::new("GSB drama script");
+    if bytes.len() < 0x20 {
+        out.note = Some("shorter than the 0x20 byte header".into());
+        return out;
+    }
+    let version = rdr::u32_at(bytes, 0).unwrap_or(0);
+    let stored = rdr::u32_at(bytes, 8).unwrap_or(0);
+    let program = super::document::gsb::decode_stream(bytes);
+
+    out.note = Some(format!(
+        "version {:#04x} / {} instructions / {} strings / {} B of code{}",
+        version & 0xff,
+        program.len(),
+        program.strings.len(),
+        bytes.len() - 0x20,
+        match &program.error {
+            Some(error) => format!(" / stopped: {error}"),
+            None => String::new(),
+        }
+    ));
+
+    let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
+    for (_, op, _) in program.ops() {
+        *counts.entry(op).or_insert(0) += 1;
+    }
+    let mut ordered: Vec<(u32, usize)> = counts.into_iter().collect();
+    ordered.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut hist: Vec<Vec<String>> = Vec::new();
+    for (op, count) in ordered.iter().take(28) {
+        hist.push(vec![
+            format!("{op:#06x}"),
+            super::document::gsb::band_label(super::document::gsb::band(*op, false)).to_string(),
+            count.to_string(),
+        ]);
+    }
+    let total = ordered.len() as u64;
+    out.sections.push(Section::new(
+        "Opcodes",
+        &["opcode", "band", "count"],
+        hist,
+        total,
+    ));
+
+    let mut head: Vec<Vec<String>> = Vec::new();
+    for index in 0..program.len().min(60) {
+        let (at, op, _) = program.ops().nth(index).unwrap_or((0, 0, 0));
+        let args = program.args(index).unwrap_or(&[]).join(", ");
+        head.push(vec![
+            format!("{at:#06x}"),
+            format!("{op:#06x}"),
+            super::document::gsb::band_label(program.band(index)).to_string(),
+            args,
+        ]);
+    }
+    let code_total = program.len() as u64;
+    out.sections.push(Section::new(
+        "Code",
+        &["at", "op", "band", "args"],
+        head,
+        code_total,
+    ));
+
+    if !program.strings.is_empty() {
+        let rows: Vec<Vec<String>> = program
+            .strings
+            .iter()
+            .take(200)
+            .enumerate()
+            .map(|(index, text)| vec![index.to_string(), text.clone()])
+            .collect();
+        let total = program.strings.len() as u64;
+        out.sections
+            .push(Section::new("Strings", &["#", "text"], rows, total));
+    }
+
+    out.color = gsb_map(bytes);
+    let _ = stored;
+    out
+}
+
+/// BIN is a bare data table: BookList / ShotList / GalleryList / MissionList /
+/// NoteList / SubtitleList / BranchParam / DramaText. Every one is a run of
+/// fixed-stride records whose stride differs per table and is owned by the
+/// loader, so show the raw words with an ASCII column instead of inventing
+/// fields. Names show up readable in the ASCII column, which is what makes
+/// these tables inspectable at all.
+fn bin(bytes: &[u8]) -> Projection {
+    let mut out = Projection::new("BIN data table");
+    let words = bytes.len() / 4;
+    out.note = Some(format!(
+        "{} bytes / {words} words{}",
+        bytes.len(),
+        if bytes.len() % 4 == 0 {
+            String::new()
+        } else {
+            format!(" ({} trailing bytes)", bytes.len() % 4)
+        }
+    ));
+    let rows: Vec<Vec<String>> = (0..words.min(2000))
+        .map(|index| {
+            let at = index * 4;
+            let word = rdr::u32_at(bytes, at).unwrap_or(0);
+            let float = rdr::f32_at(bytes, at).unwrap_or(0.0);
+            let ascii: String = bytes[at..at + 4]
+                .iter()
+                .map(|&byte| {
+                    if (0x20..0x7f).contains(&byte) {
+                        byte as char
+                    } else {
+                        '.'
+                    }
+                })
+                .collect();
+            vec![
+                format!("{at:#06x}"),
+                format!("{word:#010x}"),
+                word.to_string(),
+                if float.is_finite() && float.abs() > 1e-9 && float.abs() < 1e9 {
+                    format!("{float:.4}")
+                } else {
+                    "-".into()
+                },
+                ascii,
+            ]
+        })
+        .collect();
+    let total = words as u64;
+    out.sections.push(Section::new(
+        "Words",
+        &["at", "hex", "u32", "f32", "ascii"],
         rows,
         total,
     ));

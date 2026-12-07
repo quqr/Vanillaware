@@ -145,6 +145,20 @@ pub const FORMATS: &[Format] = &[
         has_thumb: false,
     },
     Format {
+        ext: "gsb",
+        kind: Kind::Script,
+        label: "GSB",
+        viewers: &["content", "graph", "doc", "hex"],
+        has_thumb: false,
+    },
+    Format {
+        ext: "bin",
+        kind: Kind::List,
+        label: "BIN",
+        viewers: CONTENT_DOC_HEX,
+        has_thumb: false,
+    },
+    Format {
         ext: "rsc",
         kind: Kind::Script,
         label: "RSC",

@@ -23,20 +23,23 @@ const DEFAULT_ROOTS: &[&str] = &[
     r"F:\Codes\13\13rim ex\extract_data",
     r"F:\Codes\13\13rim dlc ex",
     r"F:\Codes\13\13rim dlc2 ex",
+    r"F:\Codes\GrimGrimoire OnceMore\ex",
 ];
 const MAX_PER_EXT: usize = 24;
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_DEPTH: usize = 12;
 
 /// The one check per extension that proves the file is consumed to the end.
-/// `None` means the format has no structural end to prove (plain text) or is
-/// owned by another crate's corpus test (CPK).
+/// `None` means the format has no structural end to prove (plain text, the
+/// opaque `bin` fallback that has neither magic nor header) or is owned by
+/// another crate's corpus test (CPK).
 const CLOSURE: &[(&str, Option<&str>)] = &[
     ("acb", Some("utf.table_size")),
     ("acf", Some("utf.table_size")),
     ("asb", Some("asb.eof")),
     ("awb", Some("awb.total")),
     ("bbs", Some("bbs.closed")),
+    ("bin", None),
     ("bst", Some("bst.closed")),
     ("cpk", None),
     ("ctb", Some("ctb.closed")),
@@ -46,6 +49,7 @@ const CLOSURE: &[(&str, Option<&str>)] = &[
     ("fsb", Some("fsb.closed")),
     ("ftp", Some("ftx.payload")),
     ("ftx", Some("ftx.payload")),
+    ("gsb", Some("gsb.closed")),
     ("inc", None),
     ("mbp", Some("mbs.body")),
     ("mbs", Some("mbs.body")),

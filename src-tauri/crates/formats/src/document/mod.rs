@@ -13,6 +13,7 @@ pub mod fmd;
 pub mod fms;
 pub mod fsb;
 pub mod ftx;
+pub mod gsb;
 pub mod mbs;
 pub mod mpd;
 pub mod nnd;
@@ -62,6 +63,7 @@ pub fn parse_bytes(bytes: &[u8], ext: &str, tag: Option<&str>) -> Result<DocAren
         "bbs" => Ok(bbs::build(bytes)),
         "osb" => Ok(osb::build(bytes)),
         "fms" => Ok(fms::build(bytes)),
+        "gsb" => Ok(gsb::build(bytes)),
         "rsc" => Ok(rsc::build(bytes)),
         "otm" => Ok(otm::build(bytes)),
         "mpd" => Ok(mpd::build(bytes)),
