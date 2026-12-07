@@ -150,8 +150,13 @@ fn statement(bytes: &[u8], instr: &Instr, starts: &BTreeSet<usize>) -> Option<St
         0x8023 => Some(format!("actor({}); // busy until loaded", quote(instr, 0))),
         0x8027 => Some("return;".to_string()),
         0x8028 => Some(format!("wait_frames({});", imm(bytes, at, 0))),
-        0x8029 => Some("fade_out();".to_string()),
-        0x802a => Some("fade_in();".to_string()),
+        // FUN_71000057f0(0,0,0, 0xff / 0, operand): fade toward opaque / clear.
+        0x8029 => Some(format!("fade_out({});", imm(bytes, at, 0))),
+        0x802a => Some(format!("fade_in({});", imm(bytes, at, 0))),
+
+        // The dispatcher groups these five opcodes into one case whose body is
+        // empty (FUN_7100012e34): the cursor advances, nothing else happens.
+        op @ (0x8000 | 0x8001 | 0x8004 | 0x8005 | 0x8026) => Some(format!("nop_{op:04x}();")),
 
         0x8013 => Some(format!(
             "call({}); // no call stack in the simulation",

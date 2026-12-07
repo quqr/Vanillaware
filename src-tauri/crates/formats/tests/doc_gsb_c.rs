@@ -116,8 +116,21 @@ fn waits_fades_and_float_literals_render_with_their_shape() {
     let joined = gsb_c::decompile(&bytes).join("\n");
 
     assert!(joined.contains("wait_frames(30);"), "{}", joined);
-    assert!(joined.contains("fade_in();"), "{}", joined);
+    assert!(joined.contains("fade_in(0);"), "{}", joined);
     assert!(joined.contains("acc = 1.5f;"), "{}", joined);
     assert!(joined.contains("saved = 7;"), "{}", joined);
     assert!(joined.contains("acc = saved;"), "{}", joined);
+}
+
+#[test]
+fn the_decomp_verified_no_op_group_renders_as_nop() {
+    // FUN_7100012e34 groups 0x8000/0x8001/0x8004/0x8005/0x8026 into one case
+    // whose body is empty: the cursor advances, nothing else happens.
+    let mut bytes = header();
+    word(&mut bytes, 0x8001);
+    word(&mut bytes, 0xffff_ffff);
+
+    let joined = gsb_c::decompile(&bytes).join("\n");
+
+    assert!(joined.contains("nop_8001();"), "{}", joined);
 }

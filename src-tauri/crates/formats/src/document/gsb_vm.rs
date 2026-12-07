@@ -125,6 +125,8 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
         vm.steps += 1;
 
         let verdict = match op {
+            // FUN_7100012e34 groups these five opcodes into one case whose
+            // body is empty: the cursor advances, nothing else happens.
             0x8000 | 0x8001 | 0x8004 | 0x8005 | 0x8026 => Verdict::Continue,
 
             0x8002 => {
