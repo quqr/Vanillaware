@@ -1,21 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import { useLibraryStore } from "../store/libraryStore";
 import { PROFILE_PRESETS, useAppStore } from "../store/appStore";
+import { useCompact } from "../lib/compact";
 import { api } from "../lib/ipc";
 import { Toolbar } from "../components/library/Toolbar";
 import { ViewerPanel } from "../components/library/ViewerPanel";
 import { ColumnView } from "../components/columns/ColumnView";
 
-const VIEWER_MIN = 320;
-const VIEWER_MAX = 900;
-
 export function LibraryView() {
   const root = useLibraryStore((s) => s.root);
   const rootIsArchive = useLibraryStore((s) => s.rootIsArchive);
   const loadFormats = useLibraryStore((s) => s.loadFormats);
+  const openedPath = useLibraryStore((s) => s.openedPath);
   const profileMode = useAppStore((s) => s.profileMode);
   const setProfile = useAppStore((s) => s.setProfile);
+  const layoutMode = useAppStore((s) => s.layoutMode);
+  const setLayoutMode = useAppStore((s) => s.setLayoutMode);
+  const viewerWidth = useAppStore((s) => s.viewerWidth);
+  const setViewerWidth = useAppStore((s) => s.setViewerWidth);
+  const compact = useCompact();
 
   useEffect(() => {
     void loadFormats();
@@ -41,24 +45,30 @@ export function LibraryView() {
     };
   }, [root, rootIsArchive, profileMode, setProfile]);
 
-  const [viewerOpen, setViewerOpen] = useState(true);
-  const [viewerWidth, setViewerWidth] = useState(440);
-
-  const clamp = (value: number) => Math.min(Math.max(value, VIEWER_MIN), VIEWER_MAX);
+  const adaptiveWidth = openedPath ? (compact ? 420 : 620) : 0;
+  const panelWidth = layoutMode === "manual" ? Math.min(viewerWidth, compact ? 420 : 900) : adaptiveWidth;
 
   return (
     <div className="flex h-full flex-col">
-      <Toolbar viewerOpen={viewerOpen} onToggleViewer={() => setViewerOpen((open) => !open)} />
+      <Toolbar
+        layoutMode={layoutMode}
+        onToggleLayout={() => setLayoutMode(layoutMode === "adaptive" ? "manual" : "adaptive")}
+      />
 
       <div className="flex min-h-0 flex-1 flex-row">
         <ColumnView />
 
-        {viewerOpen && <Divider onDelta={(dx) => setViewerWidth((width) => clamp(width - dx))} />}
+        {panelWidth > 0 && (
+          <Divider
+            width={panelWidth}
+            onDelta={(dx) => setViewerWidth(panelWidth - dx)}
+          />
+        )}
 
-        {viewerOpen && (
+        {panelWidth > 0 && (
           <aside
             className="flex min-h-0 flex-none flex-col overflow-hidden border-l border-base-300 bg-base-200"
-            style={{ width: viewerWidth }}
+            style={{ width: panelWidth }}
           >
             <ViewerPanel />
           </aside>
@@ -68,10 +78,13 @@ export function LibraryView() {
   );
 }
 
-function Divider({ onDelta }: { onDelta: (dx: number) => void }) {
+function Divider({ width, onDelta }: { width: number; onDelta: (dx: number) => void }) {
   return (
     <div
       className="w-1 flex-none cursor-col-resize bg-transparent transition-colors hover:bg-primary/40"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`${width}`}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
       }}

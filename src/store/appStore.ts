@@ -35,6 +35,34 @@ export type ThemeId = (typeof THEMES)[number];
 const THEME_KEY = "theme";
 const PROFILE_KEY = "profile";
 const LOCALE_KEY = "locale";
+const LAYOUT_MODE_KEY = "vw-layout-mode";
+const VIEWER_WIDTH_KEY = "vw-viewer-width";
+
+export type LayoutMode = "adaptive" | "manual";
+
+export const VIEWER_WIDTH_DEFAULT = 620;
+const VIEWER_WIDTH_MIN = 320;
+const VIEWER_WIDTH_MAX = 900;
+
+function readLayoutMode(): LayoutMode {
+  try {
+    const saved = localStorage.getItem(LAYOUT_MODE_KEY);
+    if (saved === "adaptive" || saved === "manual") return saved;
+  } catch {
+  }
+  return "adaptive";
+}
+
+function readViewerWidth(): number {
+  try {
+    const saved = Number(localStorage.getItem(VIEWER_WIDTH_KEY));
+    if (Number.isFinite(saved) && saved >= VIEWER_WIDTH_MIN && saved <= VIEWER_WIDTH_MAX) {
+      return saved;
+    }
+  } catch {
+  }
+  return VIEWER_WIDTH_DEFAULT;
+}
 
 function readLocale(): Locale {
   try {
@@ -103,6 +131,11 @@ interface AppState {
 
   locale: Locale;
   setLocale(locale: Locale): void;
+
+  layoutMode: LayoutMode;
+  setLayoutMode(mode: LayoutMode): void;
+  viewerWidth: number;
+  setViewerWidth(width: number): void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -119,6 +152,28 @@ export const useAppStore = create<AppState>((set, get) => ({
     document.documentElement.dataset.theme = theme;
     try {
       localStorage.setItem(THEME_KEY, theme);
+    } catch {
+    }
+  },
+
+  layoutMode: readLayoutMode(),
+
+  setLayoutMode(mode) {
+    set({ layoutMode: mode });
+    try {
+      localStorage.setItem(LAYOUT_MODE_KEY, mode);
+    } catch {
+    }
+  },
+
+  viewerWidth: readViewerWidth(),
+
+  setViewerWidth(width) {
+    const next = Math.min(Math.max(width, VIEWER_WIDTH_MIN), VIEWER_WIDTH_MAX);
+    set({ viewerWidth: next, layoutMode: "manual" });
+    try {
+      localStorage.setItem(VIEWER_WIDTH_KEY, String(next));
+      localStorage.setItem(LAYOUT_MODE_KEY, "manual");
     } catch {
     }
   },

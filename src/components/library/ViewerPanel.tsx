@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { t, type MsgKey } from "../../i18n";
 import { useLibraryStore } from "../../store/libraryStore";
@@ -24,7 +24,7 @@ import { VideoViewer } from "../viewers/VideoViewer";
 
 const VIEWERS: Record<
   string,
-  { labelKey: string; render: (entry: FileEntry, tag: string) => React.ReactNode }
+  { labelKey: MsgKey; render: (entry: FileEntry, tag: string) => React.ReactNode }
 > = {
   asm: { labelKey: "viewer.asm", render: (entry) => <AsmViewer entry={entry} /> },
   atlas: { labelKey: "viewer.atlas", render: (entry) => <AtlasViewer entry={entry} /> },
@@ -58,23 +58,20 @@ const KIND_LABEL: Record<string, MsgKey> = {
 };
 
 export function ViewerPanel() {
-  const previewPath = useLibraryStore((s) => s.previewPath);
-  const previewIsDir = useLibraryStore((s) => s.previewIsDir);
-  const meta = useLibraryStore((s) => s.meta);
-  const metaPhase = useLibraryStore((s) => s.metaPhase);
   const openedPath = useLibraryStore((s) => s.openedPath);
   const openedViewer = useLibraryStore((s) => s.openedViewer);
+  const meta = useLibraryStore((s) => s.meta);
+  const metaPhase = useLibraryStore((s) => s.metaPhase);
   const columns = useLibraryStore((s) => s.columns);
   const open = useLibraryStore((s) => s.open);
   const setViewerTab = useLibraryStore((s) => s.setViewerTab);
-
   const tag = useAppStore((s) => s.tag);
   const setTag = useAppStore((s) => s.setTag);
   const [dirTab, setDirTab] = useState<"overview" | "hex">("overview");
 
-  if (!previewPath) {
+  if (!openedPath) {
     return (
-      <aside className="flex flex-1 items-center justify-center p-4 text-sm text-base-content/50">
+      <aside className="flex flex-1 items-center justify-center p-4 text-sm text-base-content/50" role="status">
         {t("viewer.noSelection")}
       </aside>
     );
@@ -82,14 +79,14 @@ export function ViewerPanel() {
 
   const row = columns
     .flatMap((column) => column.entries)
-    .find((entry) => entry.path === previewPath);
-  const name = previewPath.split(/[\\/]/).pop() ?? previewPath;
+    .find((entry) => entry.path === openedPath);
+  const name = openedPath.split(/[\\/]/).pop() ?? openedPath;
 
-  if (previewIsDir) {
-    const isArchive = row?.kind === "archive";
+  if (row?.isDir) {
+    const isArchive = row.kind === "archive";
     const probe: FileEntry | null = isArchive
       ? {
-          path: previewPath,
+          path: openedPath,
           name,
           ext: "cpk",
           size: 0,
@@ -97,51 +94,31 @@ export function ViewerPanel() {
           kind: "archive",
           label: "CPK",
           icon: "archive",
-          viewers: ["hex"],
+          viewers: ["overview", "hex"],
           hasThumb: false,
         }
       : null;
 
     return (
-      <aside className="flex flex-1 flex-col overflow-hidden">
-        <div className="flex flex-col gap-1.5 border-b border-base-300 p-2">
-          <div className="truncate font-mono text-xs font-semibold" title={previewPath}>
-            {name}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-            {isArchive ? (
-              <span className="badge badge-sm badge-primary">{t("kind.archive")}</span>
-            ) : (
-              <span className="badge badge-sm">{t("viewer.directory")}</span>
-            )}
-          </div>
-        </div>
-
+      <aside className="flex flex-1 flex-col overflow-hidden" data-viewer>
+        <Header
+          name={name}
+          path={openedPath}
+          badges={<span className="badge badge-sm">{isArchive ? t("kind.archive") : t("viewer.directory")}</span>}
+        />
         {isArchive && probe ? (
           <>
-            <div role="tablist" className="tabs tabs-border tabs-xs px-2">
-              <button
-                role="tab"
-                className={`tab ${dirTab === "overview" ? "tab-active" : ""}`}
-                onClick={() => setDirTab("overview")}
-              >
-                {t("archive.overview")}
-              </button>
-              <button
-                role="tab"
-                className={`tab ${dirTab === "hex" ? "tab-active" : ""}`}
-                onClick={() => setDirTab("hex")}
-              >
-                {t("viewer.hex")}
-              </button>
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              {dirTab === "overview" ? (
-                <ArchiveOverview path={previewPath} />
-              ) : (
-                <HexViewer entry={probe} />
-              )}
-            </div>
+            <ViewerTabs
+              tabs={[
+                { id: "overview", label: t("archive.overview") },
+                { id: "hex", label: t("viewer.hex") },
+              ]}
+              active={dirTab}
+              onSelect={(id) => setDirTab(id as "overview" | "hex")}
+            />
+            <ViewerBody labelledBy={`viewer-tab-${dirTab}`}>
+              {dirTab === "overview" ? <ArchiveOverview path={openedPath} /> : <HexViewer entry={probe} />}
+            </ViewerBody>
           </>
         ) : (
           <div className="p-3 text-xs text-base-content/50">{t("viewer.directoryHint")}</div>
@@ -151,47 +128,38 @@ export function ViewerPanel() {
   }
 
   const entry = meta?.entry ?? null;
-  const pinned = !!entry && openedPath === previewPath;
   const activeViewer =
     entry && openedViewer && entry.viewers.includes(openedViewer)
       ? openedViewer
       : (entry?.viewers[0] ?? null);
 
   return (
-    <aside className="flex flex-1 flex-col overflow-hidden">
-      <div className="flex flex-col gap-1.5 border-b border-base-300 p-2">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate font-mono text-xs font-semibold" title={previewPath}>
-            {entry?.name ?? name}
-          </span>
-          {pinned && (
-            <span className="badge badge-xs badge-primary flex-none">{t("viewer.pinned")}</span>
-          )}
-          <div className="flex-1" />
-          {entry && !pinned && (
-            <button className="btn btn-xs flex-none" onClick={() => open(previewPath)}>
-              {t("viewer.open")}
-            </button>
-          )}
-        </div>
+    <aside className="flex flex-1 flex-col overflow-hidden" data-viewer>
+      <Header
+        name={entry?.name ?? name}
+        path={openedPath}
+        badges={
+          entry ? (
+            <>
+              <span className="badge badge-sm">
+                {entry.kind ? t(KIND_LABEL[entry.kind] ?? "kind.archive") : entry.label}
+              </span>
+              <span className="badge badge-sm badge-primary">{entry.label}</span>
+              <span className="font-mono text-base-content/50">{formatBytes(entry.size)}</span>
+              <span className="font-mono text-base-content/50">{formatDate(entry.mtimeMs)}</span>
+            </>
+          ) : null
+        }
+      />
 
-        {entry && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-            <span className="badge badge-sm">
-              {entry.kind ? t(KIND_LABEL[entry.kind] ?? "kind.archive") : entry.label}
-            </span>
-            <span className="badge badge-sm badge-primary">{entry.label}</span>
-            <span className="font-mono text-base-content/50">{formatBytes(entry.size)}</span>
-            <span className="font-mono text-base-content/50">{formatDate(entry.mtimeMs)}</span>
-          </div>
-        )}
-
-        {(entry?.ext === "mbs" || entry?.ext === "mbp") && (
+      {(entry?.ext === "mbs" || entry?.ext === "mbp") && (
+        <div className="border-b border-base-300 px-2 py-1.5">
           <select
-            className="select select-sm"
+            className="select select-sm w-full"
             value={tag}
             onChange={(e) => setTag(e.target.value as TagId)}
             title={t("viewer.tagHint")}
+            aria-label={t("viewer.tagHint")}
           >
             {TAGS.map((id) => (
               <option key={id} value={id}>
@@ -199,8 +167,8 @@ export function ViewerPanel() {
               </option>
             ))}
           </select>
-        )}
-      </div>
+        </div>
+      )}
 
       {meta && meta.related.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-base-300 p-1.5 text-[10px]">
@@ -225,46 +193,116 @@ export function ViewerPanel() {
       )}
 
       {metaPhase === "error" && (
-        <div className="m-2 alert alert-error alert-soft text-xs">{t("viewer.metaFailed")}</div>
+        <div className="m-2 alert alert-error alert-soft text-xs" role="alert">{t("viewer.metaFailed")}</div>
       )}
 
-      {metaPhase === "ready" && entry && pinned && (
+      {metaPhase === "ready" && entry && (
         <>
-          <div role="tablist" className="tabs tabs-border tabs-xs px-2">
-            {entry.viewers.map((id) => (
-              <button
-                key={id}
-                role="tab"
-                className={`tab ${id === activeViewer ? "tab-active" : ""}`}
-                onClick={() => setViewerTab(id)}
-              >
-                {VIEWERS[id] ? t(VIEWERS[id].labelKey as MsgKey) : id}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <ViewerTabs
+            tabs={entry.viewers.map((id) => ({
+              id,
+              label: VIEWERS[id] ? t(VIEWERS[id].labelKey) : id,
+            }))}
+            active={activeViewer ?? ""}
+            onSelect={setViewerTab}
+          />
+          <ViewerBody labelledBy={`viewer-tab-${activeViewer ?? ""}`}>
             {(VIEWERS[activeViewer ?? ""] ?? VIEWERS.hex).render(entry, tag)}
             {activeViewer && !VIEWERS[activeViewer] && (
               <div className="p-2 font-mono text-xs text-base-content/60">
                 {t("viewer.unknownViewer", { id: activeViewer })}
               </div>
             )}
-          </div>
+          </ViewerBody>
         </>
       )}
-
-      {metaPhase === "ready" && !pinned && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-xs text-base-content/50">
-          <span>{t("viewer.clickHint")}</span>
-          {entry && entry.viewers.length > 1 && (
-            <span className="font-mono text-[10px] text-base-content/35">
-              {entry.viewers.join(" · ")}
-            </span>
-          )}
-        </div>
-      )}
     </aside>
+  );
+}
+
+function Header({ name, path, badges }: { name: string; path: string; badges: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5 border-b border-base-300 p-2">
+      <div className="truncate font-mono text-xs font-semibold" title={path}>
+        {name}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">{badges}</div>
+    </div>
+  );
+}
+
+function ViewerTabs({
+  tabs,
+  active,
+  onSelect,
+}: {
+  tabs: { id: string; label: string }[];
+  active: string;
+  onSelect(id: string): void;
+}) {
+  const refs = useRef(new Map<string, HTMLButtonElement>());
+
+  useEffect(() => {
+    const button = refs.current.get(active);
+    button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active]);
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    const at = tabs.findIndex((tab) => tab.id === active);
+    if (at < 0) return;
+    const next =
+      event.key === "ArrowRight"
+        ? (at + 1) % tabs.length
+        : event.key === "ArrowLeft"
+          ? (at - 1 + tabs.length) % tabs.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? tabs.length - 1
+              : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    refs.current.get(tabs[next].id)?.focus();
+  }
+
+  return (
+    <div
+      className="viewer-tabs flex min-h-9 flex-none items-stretch overflow-x-auto border-b border-base-300 px-2"
+      role="tablist"
+      aria-label={t("library.viewer")}
+      onKeyDown={onKeyDown}
+    >
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          ref={(node) => {
+            if (node) refs.current.set(tab.id, node);
+            else refs.current.delete(tab.id);
+          }}
+          type="button"
+          id={`viewer-tab-${tab.id}`}
+          className="viewer-tab shrink-0 px-2 text-xs"
+          role="tab"
+          aria-selected={tab.id === active}
+          tabIndex={tab.id === active ? 0 : -1}
+          onClick={() => onSelect(tab.id)}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ViewerBody({ labelledBy, children }: { labelledBy: string; children: React.ReactNode }) {
+  return (
+    <div
+      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      role="tabpanel"
+      aria-labelledby={labelledBy}
+    >
+      {children}
+    </div>
   );
 }
 

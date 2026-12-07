@@ -216,6 +216,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
 
     if (row.isDir) {
       const next = withSelection(columns.slice(0, index + 1), index, path);
+      const isArchive = row.kind === "archive";
       set({
         columns: next,
         previewPath: path,
@@ -224,8 +225,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         selectedPaths: [path],
         meta: null,
         metaPhase: "idle",
-        openedPath: null,
-        openedViewer: null,
+        openedPath: isArchive ? path : null,
+        openedViewer: isArchive ? "overview" : null,
         ...mirror(next),
       });
       void pushColumn(path, index + 1);
@@ -242,17 +243,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       meta: null,
       metaPhase: "loading",
       activeColumn: index,
-      openedPath: null,
-      openedViewer: null,
+      openedPath: path,
+      openedViewer: row.viewers[0] ?? null,
     });
     void api
       .fileMeta(path)
       .then((meta) => {
-        if (get().previewPath !== path) return;
+        if (get().openedPath !== path) return;
         set({ meta, metaPhase: "ready" });
       })
       .catch(() => {
-        if (get().previewPath !== path) return;
+        if (get().openedPath !== path) return;
         set({ meta: null, metaPhase: "error" });
       });
   }
@@ -296,6 +297,29 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     }
 
     if (selectAt) selectRowAt(columns.length - 1, selectAt);
+  }
+
+  function pinPath(path: string, viewers: string[] = []) {
+    set({
+      previewPath: path,
+      previewIsDir: false,
+      selectedPath: path,
+      selectedPaths: [path],
+      meta: null,
+      metaPhase: "loading",
+      openedPath: path,
+      openedViewer: viewers[0] ?? null,
+    });
+    void api
+      .fileMeta(path)
+      .then((meta) => {
+        if (get().openedPath !== path) return;
+        set({ meta, metaPhase: "ready" });
+      })
+      .catch(() => {
+        if (get().openedPath !== path) return;
+        set({ meta: null, metaPhase: "error" });
+      });
   }
 
   function stopIndexPolling() {
@@ -468,7 +492,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         selectRowAt(index, row.path);
         return;
       }
-      set({ openedPath: row.path, openedViewer: row.viewers[0] ?? null });
+      if (get().openedPath === row.path) return;
+      selectRowAt(index, row.path);
     },
 
     setActiveColumn(index) {
@@ -486,6 +511,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
           selectedPaths: [],
           meta: null,
           metaPhase: "idle",
+          openedPath: null,
+          openedViewer: null,
         });
         return;
       }
@@ -494,7 +521,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
         column.entries.some((entry) => entry.path === path),
       );
       if (index < 0) {
-        set({ previewPath: path, selectedPath: path, selectedPaths: [path], metaPhase: "loading" });
+        pinPath(path);
         return;
       }
       selectRowAt(index, path);
@@ -504,12 +531,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       const row: Row | undefined = get()
         .columns.flatMap((column) => column.entries)
         .find((entry) => entry.path === path);
-      set({ openedPath: path, openedViewer: row?.viewers[0] ?? null });
-      if (get().previewPath !== path) get().select(path);
+      pinPath(path, row?.viewers);
     },
 
     unpin() {
-      set({ openedPath: null, openedViewer: null });
+      set({ openedPath: null, openedViewer: null, metaPhase: "idle", meta: null });
     },
 
     close() {

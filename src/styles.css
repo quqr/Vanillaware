@@ -4,3 +4,28 @@
   themes: dark --default, light, corporate, business, nord, dim, night, dracula;
   logs: false;
 }
+
+[data-viewer] :where(button, select, input) {
+  min-block-size: 24px;
+}
+
+[data-viewer] :is(button, select, input):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+[data-viewer] .viewer-tab {
+  position: relative;
+  min-block-size: 36px;
+}
+
+[data-viewer] .viewer-tab[aria-selected="true"] {
+  color: var(--color-primary);
+}
+
+[data-viewer] .viewer-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid currentColor;
+}
