@@ -63,7 +63,6 @@ pub struct Format {
     pub has_thumb: bool,
 }
 
-const GRAPH_DOC_HEX: &[&str] = &["graph", "doc", "hex"];
 const ANIMATION_DOC_HEX: &[&str] = &["animation", "doc", "hex"];
 const ATLAS_DOC_HEX: &[&str] = &["atlas", "doc", "hex"];
 const AUDIO_DOC_HEX: &[&str] = &["audio", "doc", "hex"];
