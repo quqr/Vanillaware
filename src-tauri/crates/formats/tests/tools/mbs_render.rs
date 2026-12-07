@@ -91,9 +91,6 @@ fn main() {
                 uv[k] = [u[k * 2], u[k * 2 + 1]];
                 xy[k] = [p[k * 2], p[k * 2 + 1]];
             }
-            let cx = xy.iter().map(|v| v[0]).sum::<f32>() / 4.0;
-            let cy = xy.iter().map(|v| v[1]).sum::<f32>() / 4.0;
-
             let area = {
                 let mut a = 0.0f32;
                 for k in 0..4 {
@@ -157,14 +154,20 @@ fn main() {
     }
     // Far layers first, and inside a layer the large areas first
     quads.sort_by(|a, b| {
-        a.layer
-            .cmp(&b.layer)
-            .then_with(|| b.area.partial_cmp(&a.area).unwrap_or(std::cmp::Ordering::Equal))
+        a.layer.cmp(&b.layer).then_with(|| {
+            b.area
+                .partial_cmp(&a.area)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
     });
 
     println!("--- top 12 by area ---");
     let mut top: Vec<&Quad> = quads.iter().collect();
-    top.sort_by(|a, b| b.area.partial_cmp(&a.area).unwrap_or(std::cmp::Ordering::Equal));
+    top.sort_by(|a, b| {
+        b.area
+            .partial_cmp(&a.area)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     for q in top.iter().take(12) {
         let x0 = q.xy.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
         let x1 = q.xy.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
@@ -183,7 +186,13 @@ fn main() {
         for (i, meta) in info.iter().enumerate() {
             match formats::ftx::decode_file_frame(Path::new(p), i) {
                 Ok(t) => {
-                    println!("tex[{i}] {} {}x{} {}", t.name, t.width, t.height, meta.format_name());
+                    println!(
+                        "tex[{i}] {} {}x{} {}",
+                        t.name,
+                        t.width,
+                        t.height,
+                        meta.format_name()
+                    );
                     textures.push(t);
                 }
                 Err(e) => eprintln!("tex frame {i} of {p} failed: {e}"),

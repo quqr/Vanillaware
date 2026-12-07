@@ -217,8 +217,7 @@ fn main() {
         eprintln!("usage: mbs_render3 <in.mbs> <tex.ftx> <place.txt> <out.png> [t:ms] [cam:px]");
         std::process::exit(2);
     }
-    let (mbs_path, ftx_path, place_path, out_path) =
-        (&args[0], &args[1], &args[2], &args[3]);
+    let (mbs_path, ftx_path, place_path, out_path) = (&args[0], &args[1], &args[2], &args[3]);
 
     let mut time: f64 = 0.0;
     let mut cam: f32 = 0.0;
@@ -344,7 +343,11 @@ fn main() {
             //   0 = hold current frame  1 = linear  2 = Catmull-Rom (needs prev / next / next2)
             let mix_id = s8.in_s7;
             let prev_i = if ia > 0 { seq[ia - 1] } else { seq[ia] };
-            let next2_i = if ib + 1 < seq.len() { seq[ib + 1] } else { seq[ib] };
+            let next2_i = if ib + 1 < seq.len() {
+                seq[ib + 1]
+            } else {
+                seq[ib]
+            };
             let s7_of = |k: usize| doc.s8.get(k).and_then(|b| doc.s7.get(b.s7 as usize));
             let (Some(s7p), Some(s7a), Some(s7b), Some(s7c)) = (
                 s7_of(prev_i),
@@ -355,17 +358,18 @@ fn main() {
                 continue;
             };
             let w = spline_weights(u);
-            let pick4 = |p: &Vec<f32>, a: &Vec<f32>, b: &Vec<f32>, c: &Vec<f32>, i: usize, d: f32| {
-                mix_val(
-                    *p.get(i).unwrap_or(&d),
-                    *a.get(i).unwrap_or(&d),
-                    *b.get(i).unwrap_or(&d),
-                    *c.get(i).unwrap_or(&d),
-                    u,
-                    w,
-                    mix_id,
-                )
-            };
+            let pick4 =
+                |p: &Vec<f32>, a: &Vec<f32>, b: &Vec<f32>, c: &Vec<f32>, i: usize, d: f32| {
+                    mix_val(
+                        *p.get(i).unwrap_or(&d),
+                        *a.get(i).unwrap_or(&d),
+                        *b.get(i).unwrap_or(&d),
+                        *c.get(i).unwrap_or(&d),
+                        u,
+                        w,
+                        mix_id,
+                    )
+                };
             let mv: Vec<f32> = (0..3)
                 .map(|i| pick4(&s7p.move_, &s7a.move_, &s7b.move_, &s7c.move_, i, 0.0))
                 .collect();
@@ -444,19 +448,12 @@ fn main() {
                 } else {
                     (1.0f32, 1.0f32)
                 };
-                let fog = fog_verts(
-                    (s0k >= 0)
-                        .then(|| doc.s0.get(s0k as usize))
-                        .flatten(),
-                );
+                let fog = fog_verts((s0k >= 0).then(|| doc.s0.get(s0k as usize)).flatten());
                 let mut uv = [[0.0f32; 2]; 4];
                 let mut xy = [[0.0f32; 2]; 4];
                 for v in 0..4 {
                     if !solid {
-                        uv[v] = [
-                            uv_src[v * 2] / uv_div_w,
-                            uv_src[v * 2 + 1] / uv_div_h,
-                        ];
+                        uv[v] = [uv_src[v * 2] / uv_div_w, uv_src[v * 2 + 1] / uv_div_h];
                     }
                     // 1) s7 transform (layer-local animation), row vectors: x' = m0*x + m4*y + m12
                     let x = m0 * xy_src[v * 2] as f64 + m4 * xy_src[v * 2 + 1] as f64 + m12;
@@ -498,7 +495,13 @@ fn main() {
             pl.name, pl.pos[0], pl.pos[1], pl.scale[0], pl.scale[1],
             pl.rev_x as u8, pl.scroll[0], pl.loop_x, shift[0], shift[1]
         );
-        report.push((pl.name.clone(), sa_count.max(0) as usize, quads.len() - before, w, pl.scroll[0]));
+        report.push((
+            pl.name.clone(),
+            sa_count.max(0) as usize,
+            quads.len() - before,
+            w,
+            pl.scroll[0],
+        ));
     }
 
     println!("\nDraw list (OSB tree order):");
@@ -530,8 +533,7 @@ fn main() {
     } else {
         Rgba([0, 0, 0, 255])
     };
-    let mut canvas: ImageBuffer<Rgba<u8>, Vec<u8>> =
-        ImageBuffer::from_pixel(out_w, out_h, bg);
+    let mut canvas: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_pixel(out_w, out_h, bg);
 
     let mut drawn = 0usize;
     let mut culled = 0usize;
@@ -587,10 +589,14 @@ fn main() {
                 let pc = [q.xy[c][0] as f64 + off, q.xy[c][1] as f64];
                 // World bbox -> output pixel bbox; walk pixels and invert to world coordinates so
                 // adjacent quads cannot each drop half a row and leave horizontal seams.
-                let pminx = (((pa[0].min(pb[0]).min(pc[0]) - wx0) / vw) * out_w as f64).floor() as i64;
-                let pmaxx = (((pa[0].max(pb[0]).max(pc[0]) - wx0) / vw) * out_w as f64).ceil() as i64;
-                let pminy = (((pa[1].min(pb[1]).min(pc[1]) - wy0) / vh) * out_h as f64).floor() as i64;
-                let pmaxy = (((pa[1].max(pb[1]).max(pc[1]) - wy0) / vh) * out_h as f64).ceil() as i64;
+                let pminx =
+                    (((pa[0].min(pb[0]).min(pc[0]) - wx0) / vw) * out_w as f64).floor() as i64;
+                let pmaxx =
+                    (((pa[0].max(pb[0]).max(pc[0]) - wx0) / vw) * out_w as f64).ceil() as i64;
+                let pminy =
+                    (((pa[1].min(pb[1]).min(pc[1]) - wy0) / vh) * out_h as f64).floor() as i64;
+                let pmaxy =
+                    (((pa[1].max(pb[1]).max(pc[1]) - wy0) / vh) * out_h as f64).ceil() as i64;
                 let minx = pminx.max(0);
                 let maxx = pmaxx.min(out_w as i64 - 1);
                 let miny = pminy.max(0);
@@ -663,8 +669,7 @@ fn main() {
                         }
                         let (dx, dy) = (px, py);
                         let dst = canvas.get_pixel_mut(dx as u32, dy as u32);
-                        let (dr, dg, db) =
-                            (dst[0] as f32, dst[1] as f32, dst[2] as f32);
+                        let (dr, dg, db) = (dst[0] as f32, dst[1] as f32, dst[2] as f32);
                         if q.additive {
                             dst[0] = (dr + sr * alpha).clamp(0.0, 255.0) as u8;
                             dst[1] = (dg + sg * alpha).clamp(0.0, 255.0) as u8;

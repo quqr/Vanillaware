@@ -228,8 +228,8 @@ fn index_label(section: &str, index: usize) -> String {
 }
 
 pub fn quad8(floats: &[f32]) -> Vec<f32> {
-        // an s1 / s2 record is [centre(2), four corners(8), repeated first corner(2)], and the drawable quad is [2..10];
-        // a record with fewer than 12 floats is itself the 8 corners (the same rule as sceneDraw.quadCorners).
+    // an s1 / s2 record is [centre(2), four corners(8), repeated first corner(2)], and the drawable quad is [2..10];
+    // a record with fewer than 12 floats is itself the 8 corners (the same rule as sceneDraw.quadCorners).
     if floats.len() >= 12 {
         floats[2..10].to_vec()
     } else {

@@ -15,7 +15,9 @@ fn head(v: &[f32], n: usize) -> String {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let input = args.next().expect("usage: mbs_dump <in.mbs> [tag] [uv|layers|all]");
+    let input = args
+        .next()
+        .expect("usage: mbs_dump <in.mbs> [tag] [uv|layers|all]");
     let tag = args.next().unwrap_or_else(|| "swi_sent".to_string());
     let mode = args.next().unwrap_or_else(|| "all".to_string());
 

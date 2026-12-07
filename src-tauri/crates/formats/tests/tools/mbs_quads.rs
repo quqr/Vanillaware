@@ -14,15 +14,30 @@ fn print_quad(doc: &formats::mbs::V55, s4i: usize, tag: &str) {
         if s1 >= doc.s1.len() || s2 >= doc.s2.len() {
             continue;
         }
-        let uv: Vec<String> = doc.s1[s1].iter().take(8).map(|v| format!("{v:.3}")).collect();
-        let xy: Vec<String> = doc.s2[s2].iter().take(8).map(|v| format!("{v:.0}")).collect();
-        println!("      {tag} s4[{s4i}] g{g} tex={} uv=[{}] xy=[{}]", s4.tex, uv.join(","), xy.join(","));
+        let uv: Vec<String> = doc.s1[s1]
+            .iter()
+            .take(8)
+            .map(|v| format!("{v:.3}"))
+            .collect();
+        let xy: Vec<String> = doc.s2[s2]
+            .iter()
+            .take(8)
+            .map(|v| format!("{v:.0}"))
+            .collect();
+        println!(
+            "      {tag} s4[{s4i}] g{g} tex={} uv=[{}] xy=[{}]",
+            s4.tex,
+            uv.join(","),
+            xy.join(",")
+        );
     }
 }
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let input = args.next().expect("usage: mbs_quads <in.mbs> [tag] [trace|quads|s4]");
+    let input = args
+        .next()
+        .expect("usage: mbs_quads <in.mbs> [tag] [trace|quads|s4]");
     let tag = args.next().unwrap_or_else(|| "swi_sent".to_string());
     let mode = args.next().unwrap_or_else(|| "trace".to_string());
 
@@ -105,7 +120,10 @@ fn main() {
         }
 
         if let Some((d, s6i, s8i)) = best {
-            println!("    MATCH s6[{s6i}] via s8[{s8i}] dist={d:.1} rect={:?}", doc.s6[s6i].rect);
+            println!(
+                "    MATCH s6[{s6i}] via s8[{s8i}] dist={d:.1} rect={:?}",
+                doc.s6[s6i].rect
+            );
             for &s4i in &doc.s6[s6i].s4 {
                 print_quad(&doc, s4i as usize, "Q");
             }

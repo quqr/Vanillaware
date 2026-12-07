@@ -7,8 +7,12 @@ use image::{ImageBuffer, Rgba};
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let input = args.next().expect("usage: ftx2png <in.ftx> <out.png> [frame]");
-    let output = args.next().expect("usage: ftx2png <in.ftx> <out.png> [frame]");
+    let input = args
+        .next()
+        .expect("usage: ftx2png <in.ftx> <out.png> [frame]");
+    let output = args
+        .next()
+        .expect("usage: ftx2png <in.ftx> <out.png> [frame]");
     let frame: usize = args.next().and_then(|v| v.parse().ok()).unwrap_or(0);
 
     let path = std::path::Path::new(&input);

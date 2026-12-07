@@ -107,10 +107,7 @@ fn main() {
     // 4th argument: frame index; or "t:ms" for a time point (accumulate s8.time and interpolate)
     let arg3 = args.get(3);
     let (frame, time_arg): (usize, Option<f64>) = match arg3 {
-        Some(s) if s.starts_with("t:") => (
-            0,
-            Some(s[2..].parse::<f64>().unwrap_or(0.0)),
-        ),
+        Some(s) if s.starts_with("t:") => (0, Some(s[2..].parse::<f64>().unwrap_or(0.0))),
         Some(s) => (s.parse().unwrap_or(0), None),
         None => (0, None),
     };
@@ -161,7 +158,10 @@ fn main() {
     };
     let mut texs: Vec<Tex> = Vec::new();
     for p in &pages {
-        println!("tex page {:?} {}x{} ch={}", p.name, p.width, p.height, p.channels);
+        println!(
+            "tex page {:?} {}x{} ch={}",
+            p.name, p.width, p.height, p.channels
+        );
         texs.push(Tex {
             w: p.width,
             h: p.height,
@@ -208,9 +208,7 @@ fn main() {
 
             let (Some(s7a), Some(s7b)) = (
                 doc.s7.get(s8.s7 as usize),
-                doc.s8
-                    .get(seq[ib])
-                    .and_then(|b| doc.s7.get(b.s7 as usize)),
+                doc.s8.get(seq[ib]).and_then(|b| doc.s7.get(b.s7 as usize)),
             ) else {
                 continue;
             };
@@ -384,7 +382,8 @@ fn main() {
     let out_w = 1280u32;
     let out_h = 720u32;
 
-    let mut canvas: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_pixel(out_w, out_h, Rgba([0, 0, 0, 255]));
+    let mut canvas: ImageBuffer<Rgba<u8>, Vec<u8>> =
+        ImageBuffer::from_pixel(out_w, out_h, Rgba([0, 0, 0, 255]));
 
     for q in &quads {
         let tex = &texs[q.tex];

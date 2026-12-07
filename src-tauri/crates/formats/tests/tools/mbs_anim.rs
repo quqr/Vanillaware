@@ -86,11 +86,20 @@ fn main() {
             println!("  sa[{sak}] s8_base={base} frames={}", seq.len());
             println!(
                 "    {:>5} {:>6} {:>4} {:>4} {:>5} {:>6}  {:14} {:14} {:12}  {:10} {:>7}",
-                "s8", "time", "s6", "s7", "loop", "flags", "move", "rotate", "scale", "fog", "s6rect"
+                "s8",
+                "time",
+                "s6",
+                "s7",
+                "loop",
+                "flags",
+                "move",
+                "rotate",
+                "scale",
+                "fog",
+                "s6rect"
             );
             for (k, s8) in seq.iter().take(30) {
-                let flags =
-                    u64::from_str_radix(s8.bits.trim_start_matches("0x"), 16).unwrap_or(0);
+                let flags = u64::from_str_radix(s8.bits.trim_start_matches("0x"), 16).unwrap_or(0);
                 let (mv, rot, sc, fog) = match doc.s7.get(s8.s7 as usize) {
                     Some(s7) => (
                         f3(&s7.move_),
@@ -119,7 +128,17 @@ fn main() {
                     .unwrap_or_default();
                 println!(
                     "    {:>5} {:>6} {:>4} {:>4} {:>5} {:>6}  {:14} {:14} {:12}  {:10} {:>7}",
-                    k, s8.time, s8.s6, s8.s7, s8.loop_, format!("{flags:x}"), mv, rot, sc, fog, rect
+                    k,
+                    s8.time,
+                    s8.s6,
+                    s8.s7,
+                    s8.loop_,
+                    format!("{flags:x}"),
+                    mv,
+                    rot,
+                    sc,
+                    fog,
+                    rect
                 );
             }
         }

@@ -91,7 +91,8 @@ fn main() {
                     if s4.bits.trim_start_matches("0x") != "1" {
                         continue;
                     }
-                    *tab.entry((s4.blend, s4.color, s4.attr.clone())).or_insert(0) += 1;
+                    *tab.entry((s4.blend, s4.color, s4.attr.clone()))
+                        .or_insert(0) += 1;
                 }
             }
         }

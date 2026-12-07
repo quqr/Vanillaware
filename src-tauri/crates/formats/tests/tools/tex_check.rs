@@ -42,7 +42,10 @@ fn main() {
         }
     }
     println!("dark rows: {} / {h}", dark.len());
-    println!("first 40 dark rows: {:?}", &dark.iter().take(40).map(|d| d.0).collect::<Vec<_>>());
+    println!(
+        "first 40 dark rows: {:?}",
+        &dark.iter().take(40).map(|d| d.0).collect::<Vec<_>>()
+    );
 
     // Gap distribution between adjacent dark rows
     if dark.len() > 3 {
@@ -54,7 +57,10 @@ fn main() {
         for g in &gaps {
             *counts.entry(*g).or_insert(0usize) += 1;
         }
-        println!("dark row gaps: {:?}", counts.iter().take(12).collect::<Vec<_>>());
+        println!(
+            "dark row gaps: {:?}",
+            counts.iter().take(12).collect::<Vec<_>>()
+        );
     }
 
     // Print one sample every 32 rows so the period is visible by eye

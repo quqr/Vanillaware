@@ -439,7 +439,11 @@ fn main() {
             // with the semantics of f_700058c0a0 / sceneDraw.mixS7: 0 hold / 1 linear / 2 Catmull-Rom.
             let mix_id = s8.in_s7;
             let prev_i = if ia > 0 { seq[ia - 1] } else { seq[ia] };
-            let next2_i = if ib + 1 < seq.len() { seq[ib + 1] } else { seq[ib] };
+            let next2_i = if ib + 1 < seq.len() {
+                seq[ib + 1]
+            } else {
+                seq[ib]
+            };
             let s7_of = |k: usize| doc.s8.get(k).and_then(|x| doc.s7.get(x.s7 as usize));
             let (Some(s7p), Some(s7a), Some(s7b), Some(s7c)) = (
                 s7_of(prev_i),
@@ -450,17 +454,18 @@ fn main() {
                 continue;
             };
             let w = spline_weights(u);
-            let pick4 = |p: &Vec<f32>, a: &Vec<f32>, b: &Vec<f32>, c: &Vec<f32>, k: usize, d: f32| {
-                mix_val(
-                    *p.get(k).unwrap_or(&d),
-                    *a.get(k).unwrap_or(&d),
-                    *b.get(k).unwrap_or(&d),
-                    *c.get(k).unwrap_or(&d),
-                    u,
-                    w,
-                    mix_id,
-                )
-            };
+            let pick4 =
+                |p: &Vec<f32>, a: &Vec<f32>, b: &Vec<f32>, c: &Vec<f32>, k: usize, d: f32| {
+                    mix_val(
+                        *p.get(k).unwrap_or(&d),
+                        *a.get(k).unwrap_or(&d),
+                        *b.get(k).unwrap_or(&d),
+                        *c.get(k).unwrap_or(&d),
+                        u,
+                        w,
+                        mix_id,
+                    )
+                };
             let mv: Vec<f32> = (0..3)
                 .map(|k| pick4(&s7p.move_, &s7a.move_, &s7b.move_, &s7c.move_, k, 0.0))
                 .collect();
@@ -635,7 +640,11 @@ fn main() {
         let tex = match sources[q.src].texs.get(q.tex) {
             Some(t) => t,
             None if q.solid => {
-                fallback = Tex { w: 1, h: 1, px: vec![0, 0, 0, 0] };
+                fallback = Tex {
+                    w: 1,
+                    h: 1,
+                    px: vec![0, 0, 0, 0],
+                };
                 &fallback
             }
             None => continue,
@@ -670,10 +679,14 @@ fn main() {
                 let pc = [q.xy[c][0] as f64 + off, q.xy[c][1] as f64];
                 // World bbox -> output pixel bbox; walk pixels and invert to world coordinates so adjacent quads
                 // cannot each drop half a row and leave full-width horizontal lines.
-                let pminx = (((pa[0].min(pb[0]).min(pc[0]) - wx0) / vw) * out_w as f64).floor() as i64;
-                let pmaxx = (((pa[0].max(pb[0]).max(pc[0]) - wx0) / vw) * out_w as f64).ceil() as i64;
-                let pminy = (((pa[1].min(pb[1]).min(pc[1]) - wy0) / vh) * out_h as f64).floor() as i64;
-                let pmaxy = (((pa[1].max(pb[1]).max(pc[1]) - wy0) / vh) * out_h as f64).ceil() as i64;
+                let pminx =
+                    (((pa[0].min(pb[0]).min(pc[0]) - wx0) / vw) * out_w as f64).floor() as i64;
+                let pmaxx =
+                    (((pa[0].max(pb[0]).max(pc[0]) - wx0) / vw) * out_w as f64).ceil() as i64;
+                let pminy =
+                    (((pa[1].min(pb[1]).min(pc[1]) - wy0) / vh) * out_h as f64).floor() as i64;
+                let pmaxy =
+                    (((pa[1].max(pb[1]).max(pc[1]) - wy0) / vh) * out_h as f64).ceil() as i64;
                 let minx = pminx.max(0);
                 let maxx = pmaxx.min(out_w as i64 - 1);
                 let miny = pminy.max(0);
@@ -698,12 +711,10 @@ fn main() {
                         }
                         let u = (w0 * q.uv[a][0] as f64
                             + w1 * q.uv[b][0] as f64
-                            + w2 * q.uv[c][0] as f64)
-                            as f32;
+                            + w2 * q.uv[c][0] as f64) as f32;
                         let v = (w0 * q.uv[a][1] as f64
                             + w1 * q.uv[b][1] as f64
-                            + w2 * q.uv[c][1] as f64)
-                            as f32;
+                            + w2 * q.uv[c][1] as f64) as f32;
                         if !q.solid && (!(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v)) {
                             continue;
                         }
