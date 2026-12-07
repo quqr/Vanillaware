@@ -81,11 +81,11 @@ path = "tests/tools/mbs_fog.rs"
 
 [[example]]
 name = "mbs_render3"
-path = "tests/tools/mbs_render3.rs"
+path = "tests/tools/mbs_render3/main.rs"
 
 [[example]]
 name = "scene_render"
-path = "tests/tools/scene_render.rs"
+path = "tests/tools/scene_render/main.rs"
 
 [[example]]
 name = "mbs_mix"
