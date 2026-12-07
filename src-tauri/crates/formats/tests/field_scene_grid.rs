@@ -33,6 +33,32 @@ fn mpd_bytes(panels: &[Panel]) -> Vec<u8> {
     bytes
 }
 
+fn ufb_bytes(area: [i32; 4], marked: bool, pair: (&str, &str)) -> Vec<u8> {
+    let mut bytes = vec![0u8; 0x88];
+    bytes[0..4].copy_from_slice(b"UCFB");
+    bytes[0x40..0x44].copy_from_slice(&0u32.to_le_bytes());
+    bytes[0x54..0x58].copy_from_slice(&1u32.to_le_bytes());
+    bytes[0x60..0x64].copy_from_slice(&1u32.to_le_bytes());
+
+    let width = (area[2] - area[0] + 1) as usize;
+    let height = (area[3] - area[1] + 1) as usize;
+    let mut block = vec![0u8; 0x3c];
+    block[0x24..0x28].copy_from_slice(&area[0].to_le_bytes());
+    block[0x28..0x2c].copy_from_slice(&area[1].to_le_bytes());
+    block[0x2c..0x30].copy_from_slice(&area[2].to_le_bytes());
+    block[0x30..0x34].copy_from_slice(&area[3].to_le_bytes());
+    bytes.extend_from_slice(&block);
+    for _ in 0..width * height {
+        let value = if marked { 0x6641_0000u32 } else { 0x6640_0000 };
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    for name in [pair.0, pair.1] {
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.push(0);
+    }
+    bytes
+}
+
 #[test]
 fn layout_reads_areas_and_resource_pairs() {
     let bytes = ufb_bytes([0, 0, 1, 0], true, ("FieldBG/A.MPD", "FieldBG\\A.ftx"));

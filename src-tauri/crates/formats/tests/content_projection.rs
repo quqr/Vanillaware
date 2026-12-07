@@ -318,7 +318,18 @@ fn gsb_view_is_the_simulation_log_and_final_state() {
         .iter()
         .map(|section| section.title.as_str())
         .collect();
-    assert_eq!(titles, ["Run", "State"], "pseudocode lives in docs/gsb.md");
+    assert_eq!(
+        titles,
+        ["Run", "State"],
+        "the C decompilation rides in .text"
+    );
+    assert!(
+        projection
+            .text
+            .as_ref()
+            .is_some_and(|lines| lines.iter().any(|line| line.contains("load(\"A.GSB\")"))),
+        "the C decompilation must name the sub-script"
+    );
 
     let run = &projection.sections[0];
     let kinds: Vec<&str> = run.rows.iter().map(|row| row[1].as_str()).collect();

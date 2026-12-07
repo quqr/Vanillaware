@@ -87,10 +87,9 @@ pub(crate) fn otm(bytes: &[u8]) -> Projection {
 }
 
 /// GSB is the bytecode GrimGrimoire runs its drama scenes with: a 0x20 byte
-/// header, then `[u32 opcode][args]` with strings inline. The interpreter
-/// (`FUN_7100012e34`) only names its control-flow ops, so the view is not the
-/// opcode stream: it is the transcribed simulation itself (pseudocode in
-/// `docs/gsb.md`) - the run log and the final machine state.
+/// header, then `[u32 opcode][args]` with strings inline. The view is the
+/// decompilation: C-flavored source (`document/gsb_c`, the ASB pseudo shape)
+/// followed by the transcribed simulation - run log and final machine state.
 pub(crate) fn gsb(bytes: &[u8]) -> Projection {
     let mut out = Projection::new("GSB script");
     if bytes.len() < 0x20 {
@@ -100,10 +99,12 @@ pub(crate) fn gsb(bytes: &[u8]) -> Projection {
 
     let (stored, computed) = crate::document::gsb::crc_status(bytes);
     out.note = Some(format!(
-        "GrimGrimoire drama bytecode / version {:#04x} / crc {stored:08x} ({}) / run log below, pseudocode in docs/gsb.md",
+        "GrimGrimoire drama bytecode / version {:#04x} / crc {stored:08x} ({}) / C decompilation above, run log below",
         rdr::u32_at(bytes, 0).unwrap_or(0) & 0xff,
         if stored == computed { "ok" } else { "mismatch" },
     ));
+
+    out.text = Some(crate::document::gsb_c::decompile(bytes));
 
     // Simulation: the same interpreter semantics transcribed from
     // FUN_7100012e34, run with engine values simulated as 0. Shows how far a

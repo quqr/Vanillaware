@@ -1,0 +1,200 @@
+//! Decompiles GSB bytecode into C-flavored source, the same deliverable shape
+//! as the ASB pseudo view. Every rendering rule below comes from the Ghidra
+//! decompilation of `FUN_7100012e34` and its handlers (see `docs/gsb.md`);
+//! opcodes the interpreter does not name are emitted as `op_XXXX(..)` with
+//! their argument shape only - no invented semantics.
+
+use std::collections::BTreeSet;
+
+use super::gsb::{self, Instr};
+use super::rdr;
+
+const CODE_BASE: usize = 0x20;
+const MAX_LINES: usize = 5000;
+
+/// Ops the interpreter reads engine state with: `prev = acc; acc = <engine
+/// value>` (`FUN_7100012e34`). The value is unknown outside the engine.
+const ENGINE_READS: &[u32] = &[
+    0x800e, 0x800f, 0x8010, 0x8082, 0x8083, 0x8084, 0x8085, 0x8086, 0x8087, 0x8088, 0x8089, 0x808b,
+];
+
+/// C source lines for one script.
+pub fn decompile(bytes: &[u8]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let program = gsb::decode_stream(bytes);
+    let (stored, computed) = gsb::crc_status(bytes);
+
+    lines.push(format!(
+        "// GSB version {:#04x} / crc {stored:08x} ({})",
+        rdr::u32_at(bytes, 0).unwrap_or(0) & 0xff,
+        if stored == computed { "ok" } else { "mismatch" },
+    ));
+    lines.push("// C-flavored rendering of the bytecode. Conventions:".to_string());
+    lines.push("// - every write to acc first moves the old value to prev".to_string());
+    lines.push(
+        "// - eng_XXXX() reads engine state; the value is unknown here (simulated as 0)"
+            .to_string(),
+    );
+    lines.push("// - op_XXXX() is an opcode the interpreter does not name; only its argument shape is known".to_string());
+    lines.push("void script() {".to_string());
+
+    let targets = jump_targets(bytes, &program.instructions);
+    let starts: BTreeSet<usize> = program.instructions.iter().map(|instr| instr.at).collect();
+    // A cmp immediately followed by the conditional jump folds into one `if`:
+    // cond = pred, and jcc jumps when cond != 1.
+    let mut folded_pred: Option<u32> = None;
+
+    for (index, instr) in program.instructions.iter().enumerate() {
+        if lines.len() >= MAX_LINES {
+            lines.push("    // ... truncated".to_string());
+            return lines;
+        }
+        if targets.contains(&instr.at) {
+            lines.push(format!("L{:04x}:", instr.at));
+        }
+
+        if instr.op == 0xffff_ffff {
+            lines.push("}".to_string());
+            return lines;
+        }
+
+        if instr.op == 0x8006
+            && program
+                .instructions
+                .get(index + 1)
+                .is_some_and(|next| next.op == 0x8003)
+        {
+            folded_pred = Some(imm(bytes, instr.at, 0));
+            continue;
+        }
+        if let Some(pred) = folded_pred.take() {
+            let target = imm(bytes, instr.at, 0) as usize + CODE_BASE;
+            lines.push(format!(
+                "    if (!({})) goto L{target:04x};",
+                pred_text(pred)
+            ));
+            continue;
+        }
+
+        let Some(statement) = statement(bytes, instr, &starts) else {
+            continue;
+        };
+        lines.push(format!("    {statement}"));
+    }
+
+    if let Some(error) = &program.error {
+        lines.push(format!("    // stream stopped early: {error}"));
+    }
+    lines.push("}".to_string());
+    lines
+}
+
+/// The jump targets every `0x8002`/`0x8003` names: `code_base + arg`, the
+/// reading confirmed in the decompiled switch and hit 780/780 corpus jumps.
+fn jump_targets(bytes: &[u8], instructions: &[Instr]) -> BTreeSet<usize> {
+    instructions
+        .iter()
+        .filter(|instr| matches!(instr.op, 0x8002 | 0x8003))
+        .map(|instr| CODE_BASE + imm(bytes, instr.at, 0) as usize)
+        .collect()
+}
+
+fn pred_text(pred: u32) -> String {
+    match pred {
+        0x8007 => "acc != 0.0".to_string(),
+        0x8008 => "prev == acc".to_string(),
+        0x8009 => "prev < acc".to_string(),
+        0x800a => "prev <= acc".to_string(),
+        0x800b => "acc < prev".to_string(),
+        0x800c => "acc <= prev".to_string(),
+        other => format!("pred_{other:#06x}"),
+    }
+}
+
+/// Raw operand word `skip` past the opcode word of the instruction at `at`.
+fn imm(bytes: &[u8], at: usize, skip: usize) -> u32 {
+    rdr::u32_at(bytes, at + 4 + skip * 4).unwrap_or(0)
+}
+
+fn statement(bytes: &[u8], instr: &Instr, starts: &BTreeSet<usize>) -> Option<String> {
+    let at = instr.at;
+    match instr.op {
+        0x8002 => Some(goto_text(imm(bytes, at, 0), starts)),
+        0x8003 => Some(format!(
+            "if (!cond) {}",
+            goto_text(imm(bytes, at, 0), starts)
+        )),
+
+        0x8006 => Some(format!("cond = ({});", pred_text(imm(bytes, at, 0)))),
+
+        0x800d => Some(format!("acc = {};", imm(bytes, at, 0) as i32)),
+        0x8011 => Some(format!("acc = {:?}f;", f32::from_bits(imm(bytes, at, 0)))),
+        0x8012 => Some("acc = saved;".to_string()),
+        0x8014 => Some(format!("saved = {};", imm(bytes, at, 0))),
+        0x8015 => Some(format!(
+            "var[{}] = {};",
+            imm(bytes, at, 0) as i32,
+            imm(bytes, at, 1) as i32
+        )),
+
+        0x801f => {
+            let count = imm(bytes, at, 0);
+            let options: Vec<String> = instr.args.iter().skip(1).cloned().collect();
+            Some(format!(
+                "select({count}, {}); // R unknown, engine picks options[R % count]",
+                options.join(", ")
+            ))
+        }
+
+        0x8022 => Some(format!("load({}); // busy until loaded", quote(instr, 0))),
+        0x8023 => Some(format!("actor({}); // busy until loaded", quote(instr, 0))),
+        0x8027 => Some("return;".to_string()),
+        0x8028 => Some(format!("wait_frames({});", imm(bytes, at, 0))),
+        0x8029 => Some("fade_out();".to_string()),
+        0x802a => Some("fade_in();".to_string()),
+
+        0x8013 => Some(format!(
+            "call({}); // no call stack in the simulation",
+            instr.args.join(", ")
+        )),
+        0x802b => Some(format!(
+            "calli({}); // jump table, target not resolved",
+            instr.args.join(", ")
+        )),
+
+        0x808c => Some("acc = 1.0;".to_string()),
+
+        op if ENGINE_READS.contains(&op) => {
+            let args = instr.args.join(", ");
+            Some(format!("acc = eng_{op:04x}({args}); // simulated 0"))
+        }
+
+        op => {
+            let args = instr.args.join(", ");
+            Some(if args.is_empty() {
+                format!("op_{op:04x}();")
+            } else {
+                format!("op_{op:04x}({args});")
+            })
+        }
+    }
+}
+
+/// The `goto` for a raw jump operand, with a boundary note when the target is
+/// not the start of a decoded instruction.
+fn goto_text(raw: u32, starts: &BTreeSet<usize>) -> String {
+    let target = CODE_BASE + raw as usize;
+    if starts.contains(&target) {
+        format!("goto L{target:04x};")
+    } else {
+        format!("goto L{target:04x}; /* not on an instruction boundary */")
+    }
+}
+
+/// The n-th string argument, already decoded without quotes by `decode`.
+fn quote(instr: &Instr, index: usize) -> String {
+    match instr.strings.get(index) {
+        Some(text) => format!("\"{text}\""),
+        None => "\"?\"".to_string(),
+    }
+}

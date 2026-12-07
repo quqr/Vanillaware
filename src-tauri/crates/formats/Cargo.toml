@@ -24,6 +24,10 @@ name = "doc_probe"
 path = "tests/tools/doc_probe.rs"
 
 [[example]]
+name = "gsb_c_probe"
+path = "tests/tools/gsb_c_probe.rs"
+
+[[example]]
 name = "bst_probe"
 path = "tests/tools/bst_probe.rs"
 

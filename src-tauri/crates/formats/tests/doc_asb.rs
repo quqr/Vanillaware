@@ -24,6 +24,24 @@ fn files(dir: &Path, ext: &str) -> Vec<PathBuf> {
         })
         .collect()
 }
+
+fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in read.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            walk(&path, ext, out);
+        } else if path
+            .extension()
+            .is_some_and(|value| value.eq_ignore_ascii_case(ext))
+        {
+            out.push(path);
+        }
+    }
+}
+
 fn check_ok(arena: &document::DocArena, check: &str) -> Option<bool> {
     arena
         .doc(0, String::new(), String::new(), String::new(), 0, 0)
