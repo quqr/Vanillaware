@@ -874,6 +874,56 @@ fn gsb(bytes: &[u8]) -> Projection {
     out.sections
         .push(Section::new("Header", &["field", "value"], head, 5));
 
+    // Simulation: the same interpreter semantics transcribed from
+    // FUN_7100012e34, run with engine values simulated as 0. Shows how far a
+    // deterministic read of the script gets and where it needs the engine.
+    let trace = super::document::gsb_vm::run(bytes, 20_000);
+    let mut run_rows: Vec<Vec<String>> = trace
+        .events
+        .iter()
+        .enumerate()
+        .map(|(index, event)| {
+            vec![
+                index.to_string(),
+                event.kind().to_string(),
+                format!("{:#06x}", event.at()),
+                event.label(),
+                event.note(),
+            ]
+        })
+        .collect();
+    let run_total = run_rows.len() as u64;
+    run_rows.truncate(300);
+    out.sections.push(Section::new(
+        "Run",
+        &["#", "kind", "at", "op", "note"],
+        run_rows,
+        run_total,
+    ));
+
+    let mut state = vec![
+        vec!["steps".to_string(), trace.steps.to_string()],
+        vec!["halted".to_string(), trace.halted.to_string()],
+        vec![
+            "stopped".to_string(),
+            trace.stopped.clone().unwrap_or_else(|| "-".into()),
+        ],
+        vec!["prev".to_string(), format!("{:.4}", trace.prev)],
+        vec!["acc".to_string(), format!("{:.4}", trace.acc)],
+        vec!["cond".to_string(), trace.cond.to_string()],
+        vec!["saved".to_string(), trace.saved.to_string()],
+    ];
+    for (key, value) in &trace.vars {
+        state.push(vec![format!("var[{key}]"), value.to_string()]);
+    }
+    let state_total = state.len() as u64;
+    out.sections.push(Section::new(
+        "State",
+        &["field", "value"],
+        state,
+        state_total,
+    ));
+
     out
 }
 

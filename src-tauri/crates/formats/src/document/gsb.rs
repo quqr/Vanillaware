@@ -249,7 +249,7 @@ fn read_str(bytes: &[u8], at: usize) -> Option<(String, usize)> {
     Some((text, at + align(end)))
 }
 
-fn decode(bytes: &[u8], at: usize) -> Option<Instr> {
+pub fn decode(bytes: &[u8], at: usize) -> Option<Instr> {
     let op = rdr::u32_at(bytes, at)?;
     let mut cursor = at + 4;
     let mut out = Instr {

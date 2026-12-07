@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use formats::mbs::quad::Pad;
-use formats::mbs::{self, V55};
+use formats::mbs::{self};
 
 const TAG: &str = "swi_unic";
 

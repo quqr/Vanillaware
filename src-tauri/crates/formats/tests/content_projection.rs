@@ -318,7 +318,10 @@ fn gsb_shows_cast_before_opcodes() {
         .iter()
         .map(|section| section.title.as_str())
         .collect();
-    assert_eq!(titles, ["Script", "Flow", "Code", "Opcodes", "Header"]);
+    assert_eq!(
+        titles,
+        ["Script", "Flow", "Code", "Opcodes", "Header", "Run", "State"]
+    );
 
     let script = &projection.sections[0];
     assert_eq!(script.rows[0], ["0x0020", "script", "A.GSB"]);
@@ -330,6 +333,32 @@ fn gsb_shows_cast_before_opcodes() {
 
     assert_eq!(projection.sections[2].rows.len(), 4, "four instructions");
     assert!(projection.color.is_none(), "no invented code map");
+
+    let run = &projection.sections[5];
+    let kinds: Vec<&str> = run.rows.iter().map(|row| row[1].as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["yield", "step", "step", "step"],
+        "load, jump, ret, halt"
+    );
+    assert!(
+        run.rows[1][3].contains("jmp"),
+        "the jump is logged: {}",
+        run.rows[1][3]
+    );
+    assert!(
+        run.rows[1][4].contains("0x34"),
+        "target is absolute: {}",
+        run.rows[1][4]
+    );
+
+    let state = &projection.sections[6];
+    let halted = state
+        .rows
+        .iter()
+        .find(|row| row[0] == "halted")
+        .expect("state reports halted");
+    assert_eq!(halted[1], "true");
 }
 
 #[test]

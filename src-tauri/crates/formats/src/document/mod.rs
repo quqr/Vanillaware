@@ -14,6 +14,7 @@ pub mod fms;
 pub mod fsb;
 pub mod ftx;
 pub mod gsb;
+pub mod gsb_vm;
 pub mod mbs;
 pub mod mpd;
 pub mod nnd;
