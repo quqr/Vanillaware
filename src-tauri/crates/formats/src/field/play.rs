@@ -12,9 +12,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::{
-    decode_pages, fit, gather, layer_fog, mbs, paint_terrain, panels, piece_corners, prop_at,
+    decode_pages, fit, gather, layer_fog, paint_terrain, panels, piece_corners, prop_at,
     quad_corners, shade, tint, Canvas, Layer, Layout, PairLoader, Panel, Render, Scene, MBS_TAG,
 };
+use crate::mbs;
 use crate::raster::{paint_quad, Page, Raster};
 
 #[derive(Clone)]
