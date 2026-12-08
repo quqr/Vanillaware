@@ -30,10 +30,24 @@ fn vs2_shows_id_blocks_and_bit_coverage() {
         .iter()
         .map(|section| section.title.as_str())
         .collect();
-    assert_eq!(titles, ["Id blocks (largest first)", "Entries", "Facts"]);
+    assert_eq!(
+        titles,
+        [
+            "Id blocks (largest first)",
+            "Entries (windows decoded)",
+            "Facts"
+        ]
+    );
 
     let blocks = &projection.sections[0];
     assert_eq!(blocks.rows[0][0], "1000..1002", "one contiguous block");
+
+    let entries = &projection.sections[1];
+    assert_eq!(
+        entries.rows[0][2], "-",
+        "bit 0 is the mode flag, not a window"
+    );
+    assert_eq!(entries.rows[0][3], "float", "mask bit 0 set = float mode");
 
     let series = projection.series.expect("bit coverage profile");
     assert_eq!(series.points.len(), 64);
