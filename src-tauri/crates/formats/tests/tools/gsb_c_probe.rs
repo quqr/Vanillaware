@@ -11,11 +11,11 @@ fn main() {
         };
         let lines = formats::document::gsb_c::decompile(&bytes);
         println!("===== {arg} ({} lines) =====", lines.len());
-        for line in lines.iter().take(60) {
+        for line in lines.iter().take(200) {
             println!("{line}");
         }
-        if lines.len() > 60 {
-            println!("// ... {} more lines", lines.len() - 60);
+        if lines.len() > 200 {
+            println!("// ... {} more lines", lines.len() - 200);
         }
     }
 }
