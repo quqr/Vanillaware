@@ -13,10 +13,9 @@ const CODE_BASE: usize = 0x20;
 const MAX_LINES: usize = 5000;
 
 /// Ops the interpreter reads engine state with: `prev = acc; acc = <engine
-/// value>` (`FUN_7100012e34`). The value is unknown outside the engine.
-const ENGINE_READS: &[u32] = &[
-    0x800e, 0x800f, 0x8010, 0x8082, 0x8083, 0x8084, 0x8085, 0x8086, 0x8087, 0x8088, 0x8089, 0x808b,
-];
+/// value>` (`FUN_7100012e34`). The value is unknown outside the engine. The
+/// better-understood reads (gvar/flag/counts/clock) have their own arms below.
+const ENGINE_READS: &[u32] = &[0x8082, 0x8084, 0x8088, 0x8089];
 
 /// C source lines for one script.
 pub fn decompile(bytes: &[u8]) -> Vec<String> {
@@ -135,6 +134,133 @@ fn statement(bytes: &[u8], instr: &Instr, starts: &BTreeSet<usize>) -> Option<St
             "var[{}] = {};",
             imm(bytes, at, 0) as i32,
             imm(bytes, at, 1) as i32
+        )),
+
+        // Variable store (FUN_7100005650 = system root +0xf8): one u32 array
+        // read as float (gvar_f) or int (gvar_i), plus a bit-flag array with
+        // key ranges >=1000 and <1000 (offset 968). See docs/gsb-opcodes.md.
+        0x800e => Some(format!("acc = gvar_f[{}];", imm(bytes, at, 0))),
+        0x800f => Some(format!("acc = gvar_i[{}];", imm(bytes, at, 0))),
+        0x8010 => Some(format!("acc = flag[{}];", imm(bytes, at, 0))),
+        0x8018 => Some(format!(
+            "gvar_f[{}] = {};",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1)
+        )),
+        0x8019 => Some(format!(
+            "gvar_i[{}] = {};",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1)
+        )),
+        0x801a => Some(format!(
+            "flag[{}] = {};",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1) != 0
+        )),
+        0x8042 => Some(format!(
+            "acc = flag[{}]; // init to 0 if unset",
+            imm(bytes, at, 0)
+        )),
+
+        // Preview slot (double-buffered entity display, FUN_71000daf48).
+        0x801b => Some(format!("unit_load({});", imm(bytes, at, 0))),
+        0x801c => Some("unit_unload();".to_string()),
+        0x801d => Some("unit_show();".to_string()),
+        0x801e => Some("unit_hide();".to_string()),
+
+        // Modal layers: open/close then park while the layer runs.
+        0x8021 => Some("close_modal();".to_string()),
+        0x8025 => Some("close_modal_now();".to_string()),
+        0x802c | 0x802d => Some(format!(
+            "open_modal({}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1)
+        )),
+        0x802e => Some("dismiss_modal();".to_string()),
+
+        // World/battle state (DAT_710040a660 / DAT_710040a670).
+        0x8030 => Some(format!("show_units({});", imm(bytes, at, 0))),
+        0x8031 => Some(format!("hide_units({});", imm(bytes, at, 0))),
+        0x8032 => Some(format!("field_flag({});", imm(bytes, at, 0))),
+        0x8034 => Some(format!(
+            "scene_param({}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1)
+        )),
+        0x803a => Some("phase_a();".to_string()),
+        0x803b => Some("phase_b();".to_string()),
+        0x803c => Some(format!("world_state({});", imm(bytes, at, 0))),
+        0x803e => Some(format!(
+            "world_flag_a({}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1)
+        )),
+        0x803f => Some(format!(
+            "world_value({}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1)
+        )),
+        0x8040 => Some(format!(
+            "world_flag_b({}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1)
+        )),
+        0x8041 => Some(format!("aux_word({});", imm(bytes, at, 0))),
+
+        // Drama director (DAT_710040a5e8): text file table, dialogue pages,
+        // and the park on a drained command queue.
+        0x805b => Some(format!("text_file({});", quote(instr, 0))),
+        0x805c => Some(format!(
+            "dialogue({}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1) as i32
+        )),
+        0x805d => Some("wait_queue(); // parks until the director queue drains".to_string()),
+        0x8061 => Some("acc = 1; // stubbed engine read, FUN_7100005df0 returns 1".to_string()),
+
+        // UI overlay (DAT_7100409fc8): 0x8071..0x807c all funnel into one
+        // queued-command call whose mode is op - 0x8070 (1..12).
+        0x806f => Some(format!(
+            "ui_entry({}, {}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1),
+            imm(bytes, at, 2)
+        )),
+        0x8070 => Some(format!("ui_state({});", imm(bytes, at, 0))),
+        op @ (0x8071..=0x807c) => {
+            let args = instr.args.join(", ");
+            let call = if args.is_empty() {
+                format!("ui_cmd_{}();", op - 0x8070)
+            } else {
+                format!("ui_cmd_{}({args});", op - 0x8070)
+            };
+            Some(call)
+        }
+
+        // Unit-list queries (DAT_710040a6b0), decomp-verified scan loops.
+        0x8083 => Some(format!(
+            "acc = count_units({}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1)
+        )),
+        0x8085 => Some(format!("acc = unit_exists({});", imm(bytes, at, 0))),
+        0x8086 => Some(format!(
+            "acc = count_type({}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1)
+        )),
+        0x8087 => Some("acc = clock_hours();".to_string()),
+        0x808a => Some(format!(
+            "acc = unit_query({}, {}, {}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1),
+            imm(bytes, at, 2),
+            imm(bytes, at, 3)
+        )),
+        0x808b => Some(format!(
+            "acc = selection_is({}, {});",
+            imm(bytes, at, 0),
+            imm(bytes, at, 1)
         )),
 
         0x801f => {

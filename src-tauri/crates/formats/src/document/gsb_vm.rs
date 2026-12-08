@@ -3,21 +3,12 @@
 //! decompiled function it came from; anything the handler delegates to the
 //! game engine is recorded as an effect with the engine value simulated as 0.
 //!
-//! VM context (`param_1`, a `long*`):
-//!
-//! ```text
-//! [0x16]      u16   phase: 0 = needs init, 1 = running, 2 = waiting on a menu
-//! [0x33]            script blob; blob+0x180 holds the code-base pointer
-//! [0x37]            code base   (= file + 0x20 once loaded)
-//! [0x38]            cursor      (raw pointer, advanced before the switch)
-//! +0x1c8 [0x39] u32 repeat counter for op 0x8028
-//! +0x1cc      f32   previous accumulator
-//! +0x1d0      f32   accumulator
-//! +0x1d4      u8    condition flag, set by 0x8006, read by 0x8003
-//! +0x1d8 [0x3b] u32 saved register (0x8014 writes, 0x8012 reads)
-//! +0x1e0      vec<(i32,i32)> variables, written by 0x8015 (FUN_7100014748)
-//! +0x1f8      u32   flags: bit0 set by 0x8033, bit1 set by the halt word
-//! ```
+//! VM context (`param_1`, a `long*`): `[0x16]` u16 phase (0 init, 1 running,
+//! 2 menu wait); `[0x33]` script blob (blob+0x180 = code base); `[0x37]` code
+//! base (= file + 0x20); `[0x38]` cursor; `+0x1c8` repeat counter (0x8028);
+//! `+0x1cc`/`+0x1d0` prev/acc f32; `+0x1d4` cond flag (0x8006 writes); `+0x1d8`
+//! saved register; `+0x1e0` (i32,i32) vars (0x8015); `+0x1f8` flags (bit1 =
+//! halted). Full table: docs/gsb-opcodes.md.
 //!
 //! The frame loop: advance the cursor by one word, switch on the opcode,
 //! and either continue, or `return 0` **with the cursor reset to the current
@@ -46,6 +37,38 @@ pub struct RunTrace {
     pub cond: bool,
     pub saved: u32,
     pub vars: Vec<(i32, i32)>,
+}
+
+impl RunTrace {
+    fn step(&mut self, at: usize, label: &str, note: &str) {
+        if self.events.len() < 4000 {
+            self.events.push(Event::Step {
+                at,
+                label: label.to_string(),
+                note: note.to_string(),
+            });
+        }
+    }
+
+    fn park(&mut self, at: usize, label: &str, note: &str) {
+        if self.events.len() < 4000 {
+            self.events.push(Event::Yield {
+                at,
+                label: label.to_string(),
+                note: note.to_string(),
+            });
+        }
+    }
+
+    fn random(&mut self, at: usize, label: &str, note: &str) {
+        if self.events.len() < 4000 {
+            self.events.push(Event::Nondeterministic {
+                at,
+                label: label.to_string(),
+                note: note.to_string(),
+            });
+        }
+    }
 }
 
 /// What the frame loop knows about one opcode.
@@ -81,12 +104,6 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
     };
     let mut cursor = CODE_BASE;
 
-    let push = |vm: &mut RunTrace, event: Event| {
-        if vm.events.len() < 4000 {
-            vm.events.push(event);
-        }
-    };
-
     while vm.steps < max_steps {
         let Some(op) = super::rdr::u32_at(bytes, cursor) else {
             vm.stopped = Some(format!("cursor {cursor:#x} left the file"));
@@ -97,14 +114,7 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
             // default branch of the switch: flags |= 2, then park; bit 1 is
             // the "script finished" marker the caller polls.
             vm.halted = true;
-            push(
-                &mut vm,
-                Event::Step {
-                    at: cursor,
-                    label: "halt".into(),
-                    note: String::new(),
-                },
-            );
+            vm.step(cursor, "halt", "");
             break;
         }
 
@@ -114,7 +124,9 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
             None => {
                 // The engine's `default:` branch advances one word and does
                 // nothing else, so an unknown opcode is a 4-byte no-op.
-                push(&mut vm, Event::Unknown { at: cursor, op });
+                if vm.events.len() < 4000 {
+                    vm.events.push(Event::Unknown { at: cursor, op });
+                }
                 vm.steps += 1;
                 cursor += 4;
                 continue;
@@ -134,14 +146,7 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
                 let target = jump_target(bytes, at);
                 match target {
                     Some(to) => {
-                        push(
-                            &mut vm,
-                            Event::Step {
-                                at,
-                                label,
-                                note: format!("-> {to:#x}"),
-                            },
-                        );
+                        vm.step(at, &label, &format!("-> {to:#x}"));
                         Verdict::Goto(to)
                     }
                     None => Verdict::Stop(format!("jump out of range at {at:#x}")),
@@ -152,25 +157,11 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
                 let target = jump_target(bytes, at);
                 match target {
                     Some(to) if !vm.cond => {
-                        push(
-                            &mut vm,
-                            Event::Step {
-                                at,
-                                label,
-                                note: format!("taken -> {to:#x}"),
-                            },
-                        );
+                        vm.step(at, &label, &format!("taken -> {to:#x}"));
                         Verdict::Goto(to)
                     }
                     Some(to) => {
-                        push(
-                            &mut vm,
-                            Event::Step {
-                                at,
-                                label,
-                                note: format!("skipped (cond true), else {to:#x}"),
-                            },
-                        );
+                        vm.step(at, &label, &format!("skipped (cond true), else {to:#x}"));
                         Verdict::Continue
                     }
                     None => Verdict::Stop(format!("jump out of range at {at:#x}")),
@@ -184,7 +175,7 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
                     "pred {pred:#06x} prev={:.4} acc={:.4} -> {}",
                     vm.prev, vm.acc, vm.cond
                 );
-                push(&mut vm, Event::Step { at, label, note });
+                vm.step(at, &label, &note);
                 Verdict::Continue
             }
 
@@ -216,14 +207,7 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
                     Some(slot) => slot.1 = value,
                     None => vm.vars.push((key, value)),
                 }
-                push(
-                    &mut vm,
-                    Event::Step {
-                        at,
-                        label,
-                        note: format!("var[{key}] = {value}"),
-                    },
-                );
+                vm.step(at, &label, &format!("var[{key}] = {value}"));
                 Verdict::Continue
             }
 
@@ -232,29 +216,14 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
                 // (LAB_7100013f50). The simulation cannot pace frames, so the
                 // whole wait collapses into one simulated step.
                 let want = imm(bytes, at);
-                push(
-                    &mut vm,
-                    Event::Yield {
-                        at,
-                        label,
-                        note: format!("waited {want} frames (simulated)"),
-                    },
-                );
+                vm.park(at, &label, &format!("waited {want} frames (simulated)"));
                 Verdict::Continue
             }
 
             0x8027 => {
                 // FUN_7100014234: release the blob, pop the caller. This
-                // simulation has no call stack (0x8013 is unverified), so the
-                // return just continues.
-                push(
-                    &mut vm,
-                    Event::Step {
-                        at,
-                        label,
-                        note: "return to caller".into(),
-                    },
-                );
+                // simulation has no call stack, so the return just continues.
+                vm.step(at, &label, "return to caller");
                 Verdict::Continue
             }
 
@@ -263,116 +232,86 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
                 // calls FUN_7100006620(options[R % count]) with R unknown.
                 let count = imm(bytes, at) as usize;
                 let options: Vec<String> = instr.args.iter().skip(1).cloned().collect();
-                push(
-                    &mut vm,
-                    Event::Nondeterministic {
-                        at,
-                        label,
-                        note: format!("count {count} of [{}]", options.join(", ")),
-                    },
+                vm.random(
+                    at,
+                    &label,
+                    &format!("count {count} of [{}]", options.join(", ")),
                 );
                 Verdict::Continue
             }
 
-            0x8022 => {
-                // FUN_7100014940: load the named script, returns "busy" while
-                // the loader works.
-                push(
-                    &mut vm,
-                    Event::Yield {
-                        at,
-                        label,
-                        note: instr.args.join(", "),
-                    },
-                );
+            0x8022 | 0x8023 => {
+                // FUN_7100014940 / FUN_7100014a3c: load the named script or
+                // declare the named actor; busy while the loader works.
+                vm.park(at, &label, &instr.args.join(", "));
                 Verdict::Continue
             }
-            0x8023 => {
-                // FUN_7100014a3c: declare the named actor, busy while loading.
-                push(
-                    &mut vm,
-                    Event::Yield {
-                        at,
-                        label,
-                        note: instr.args.join(", "),
-                    },
+
+            0x8029 | 0x802a => {
+                vm.step(
+                    at,
+                    &label,
+                    if op == 0x8029 { "fade out" } else { "fade in" },
                 );
                 Verdict::Continue
             }
 
-            0x8029 => {
-                push(
-                    &mut vm,
-                    Event::Step {
-                        at,
-                        label,
-                        note: "fade out".into(),
-                    },
-                );
+            // Ops the engine parks on until a subsystem finishes (all return 0
+            // through LAB_7100013f50 while their object is still busy).
+            0x8021 | 0x8025 | 0x802c | 0x802d | 0x802e => {
+                vm.park(at, &label, "wait for modal layer");
                 Verdict::Continue
             }
-            0x802a => {
-                push(
-                    &mut vm,
-                    Event::Step {
-                        at,
-                        label,
-                        note: "fade in".into(),
-                    },
-                );
+            0x803a | 0x803b => {
+                vm.park(at, &label, "wait for phase object");
+                Verdict::Continue
+            }
+            0x8043 => {
+                // FUN_71000153ac: kinds 9 and 12..15 wait for world state and
+                // park; the other kinds continue once their init has run.
+                let kind = imm(bytes, at);
+                let note = if matches!(kind, 9 | 12..=15) {
+                    "kind waits for world state".to_string()
+                } else {
+                    note_of(&instr)
+                };
+                vm.park(at, &label, &note);
+                Verdict::Continue
+            }
+            0x805d | 0x8060 => {
+                vm.park(at, &label, "wait for queue drain");
+                Verdict::Continue
+            }
+            0x8061 => {
+                // Stubbed engine read: FUN_7100005df0 returns 1 unconditionally.
+                swap(&mut vm.prev, &mut vm.acc);
+                vm.acc = 1.0;
                 Verdict::Continue
             }
 
             0x8046..=0x806d => {
                 // FUN_710001dd4c: register a named effect with the engine
                 // (FUN_710001eee4 / FUN_710001b048). Always continues.
-                push(
-                    &mut vm,
-                    Event::Step {
-                        at,
-                        label,
-                        note: note_of(&instr),
-                    },
-                );
+                vm.step(at, &label, &note_of(&instr));
                 Verdict::Continue
             }
             0x806e => {
-                push(
-                    &mut vm,
-                    Event::Step {
-                        at,
-                        label,
-                        note: "set UI string".into(),
-                    },
-                );
+                vm.step(at, &label, "set UI string");
                 Verdict::Continue
             }
             0x806f..=0x807c => {
-                push(
-                    &mut vm,
-                    Event::Step {
-                        at,
-                        label,
-                        note: "UI command".into(),
-                    },
-                );
+                vm.step(at, &label, "UI command");
                 Verdict::Continue
             }
 
             0x8080 => {
-                push(
-                    &mut vm,
-                    Event::Step {
-                        at,
-                        label,
-                        note: format!(
-                            "camera pan {}, {} over {} frames",
-                            imm(bytes, at),
-                            imm(bytes, at + 4),
-                            imm(bytes, at + 8)
-                        ),
-                    },
+                let note = format!(
+                    "camera pan {}, {} over {} frames",
+                    imm(bytes, at),
+                    imm(bytes, at + 4),
+                    imm(bytes, at + 8)
                 );
+                vm.step(at, &label, &note);
                 Verdict::Continue
             }
 
@@ -388,17 +327,11 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
                 // camera angle). The value is unknown to the simulation.
                 swap(&mut vm.prev, &mut vm.acc);
                 vm.acc = 0.0;
-                push(
-                    &mut vm,
-                    Event::Nondeterministic {
-                        at,
-                        label,
-                        note: format!(
-                            "acc <- engine value (simulated 0), args {}",
-                            instr.args.join(", ")
-                        ),
-                    },
+                let note = format!(
+                    "acc <- engine value (simulated 0), args {}",
+                    note_of(&instr)
                 );
+                vm.random(at, &label, &note);
                 Verdict::Continue
             }
 
@@ -406,14 +339,7 @@ pub fn run(bytes: &[u8], max_steps: usize) -> RunTrace {
                 // Every remaining handler either pokes the engine directly or
                 // registers something with it; the decompiled ones return
                 // "continue" once their init side has run.
-                push(
-                    &mut vm,
-                    Event::Step {
-                        at,
-                        label,
-                        note: note_of(&instr),
-                    },
-                );
+                vm.step(at, &label, &note_of(&instr));
                 Verdict::Continue
             }
         };
