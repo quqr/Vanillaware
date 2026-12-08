@@ -33,12 +33,12 @@ fn a_load_jump_return_script_renders_as_c() {
     let lines = gsb_c::decompile(&bytes);
     let joined = lines.join("\n");
 
-    assert!(lines[5] == "void script() {", "{}", joined);
-    assert!(lines[6].contains("load(\"A.GSB\")"), "{}", joined);
-    assert!(lines[7].contains("goto L0034"), "{}", joined);
-    assert_eq!(lines[8], "L0034:");
-    assert!(lines[9].contains("return;"), "{}", joined);
-    assert_eq!(lines[10], "}");
+    assert!(lines[6] == "void script() {", "{}", joined);
+    assert!(lines[7].contains("load(\"A.GSB\")"), "{}", joined);
+    assert!(lines[8].contains("goto L0034"), "{}", joined);
+    assert_eq!(lines[9], "L0034:");
+    assert!(lines[10].contains("return;"), "{}", joined);
+    assert_eq!(lines[11], "}");
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn cmp_followed_by_jcc_folds_into_one_if() {
         joined
     );
     assert!(
-        joined.contains("acc = eng_8082(); // simulated 0"),
+        joined.contains("acc = world_float(); // world+0xa8 as float, simulated 0"),
         "engine reads stay honest: {}",
         joined
     );
@@ -132,5 +132,13 @@ fn the_decomp_verified_no_op_group_renders_as_nop() {
 
     let joined = gsb_c::decompile(&bytes).join("\n");
 
-    assert!(joined.contains("nop_8001();"), "{}", joined);
+    assert!(
+        joined.contains("nop; // 0x8001 verified empty case"),
+        "{}",
+        joined
+    );
+    assert!(
+        !joined.contains("op_8001"),
+        "no unnamed-op fallback for a verified no-op"
+    );
 }
