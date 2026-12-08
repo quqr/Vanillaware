@@ -1,9 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::base::{
-    area_hue, class_hue, fold_bits, hsv, push_bits, put, ColorMap, GrayMap, Projection, Section,
-    Series, MAX_BIT_COLUMNS,
-};
+use super::base::{area_hue, class_hue, hsv, put, ColorMap, Projection, Section, Series};
 use crate::document::rdr;
 
 pub(crate) fn drg(bytes: &[u8]) -> Projection {
@@ -81,49 +78,141 @@ pub(crate) fn drg(bytes: &[u8]) -> Projection {
     out
 }
 
+/// VoiceSpeak.vs2 is the voice-line lookup table: `u32 count`, then `count`
+/// ascending u32 voice ids, then `count` u64 masks. The view shows the parts
+/// that are actually measurable - how the id space is allocated in contiguous
+/// blocks, how densely each of the 64 mask bits fires, and the entries
+/// themselves. What the mask bits *mean* is not decoded; the corpus only
+/// proves they are used as 1..6 contiguous runs anchored at bit 1.
 pub(crate) fn vs2(bytes: &[u8]) -> Projection {
     let count = rdr::u32_at(bytes, 0).unwrap_or(0) as usize;
-    let mut out = Projection::new("VoiceSpeak voice table");
+    let mut out = Projection::new("VoiceSpeak voice lookup");
     let ids_at = 0x10;
     let mask_at = ids_at + count * 4;
     let expected = mask_at + count * 8;
+    if expected != bytes.len() {
+        out.note = Some(format!(
+            "{count} entries but 16 + {count}×4 + {count}×8 = {expected} (file {})",
+            bytes.len()
+        ));
+        return out;
+    }
+
+    let ids: Vec<u32> = (0..count)
+        .map(|index| rdr::u32_at(bytes, ids_at + index * 4).unwrap_or(0))
+        .collect();
+
+    // Contiguous id runs: the id space is allocated in blocks, and the block
+    // starts are the file's real structure.
+    let mut runs: Vec<(u32, u32, usize)> = Vec::new();
+    let mut run_start = 0usize;
+    for index in 1..=count {
+        let broken = index == count || ids[index] != ids[index - 1] + 1;
+        if broken {
+            runs.push((ids[run_start], ids[index - 1], index - run_start));
+            run_start = index;
+        }
+    }
+
     out.note = Some(format!(
-        "{count} entries; 16 + {count}×4 + {count}×8 = {expected} (file {})",
-        bytes.len()
+        "{count} voice ids (ascending) -> one u64 mask each, {} contiguous id blocks from {} to {}. \
+         The mask is 1..6 contiguous runs of set bits, almost always anchored at bit 1; \
+         what each bit selects is not decoded.",
+        runs.len(),
+        ids.first().copied().unwrap_or(0),
+        ids.last().copied().unwrap_or(0),
     ));
 
-    let mut rows = Vec::new();
-    let mut values = Vec::with_capacity(count.min(20_000) * 64);
+    let mut ordered = runs.clone();
+    ordered.sort_by_key(|(start, end, _)| std::cmp::Reverse(end - start));
+    let rows: Vec<Vec<String>> = ordered
+        .iter()
+        .take(60)
+        .map(|(start, end, size)| {
+            vec![
+                format!("{start}..{end}"),
+                size.to_string(),
+                format!("{:.1}%", 100.0 * *size as f64 / count.max(1) as f64),
+            ]
+        })
+        .collect();
+    out.sections.push(Section::new(
+        "Id blocks (largest first)",
+        &["voice id range", "entries", "share"],
+        rows,
+        runs.len() as u64,
+    ));
+
+    // Per-bit coverage: how many entries set each bit. A line profile is far
+    // more legible than the per-entry matrix it replaces.
+    let mut coverage = vec![0u64; 64];
+    let mut zero_masks = 0u64;
     for index in 0..count {
-        let id = rdr::u32_at(bytes, ids_at + index * 4).unwrap_or(0);
         let mask = rdr::u64_at(bytes, mask_at + index * 8).unwrap_or(0);
-        if values.len() < 20_000 * 64 {
-            push_bits(&mut values, mask, 64);
+        if mask == 0 {
+            zero_masks += 1;
+            continue;
         }
-        if index < 200 {
-            rows.push(vec![
-                index.to_string(),
-                id.to_string(),
-                format!("{mask:016x}"),
-                mask.count_ones().to_string(),
-            ]);
+        for bit in 0..64 {
+            if mask >> bit & 1 == 1 {
+                coverage[bit] += 1;
+            }
         }
+    }
+    let share: Vec<f32> = coverage
+        .iter()
+        .map(|hits| (100.0 * *hits as f64 / count.max(1) as f64) as f32)
+        .collect();
+    out.series = Some(Series {
+        label: "% of entries with the bit set".to_string(),
+        points: share,
+        note: Some("x = mask bit 0..63, y = share of entries. Bit 0 is rare (a special case); usage decays toward bit 63 because runs extend from bit 1 by varying length".to_string()),
+    });
+
+    let mut rows = Vec::new();
+    for index in 0..count.min(200) {
+        let mask = rdr::u64_at(bytes, mask_at + index * 8).unwrap_or(0);
+        rows.push(vec![
+            index.to_string(),
+            ids[index].to_string(),
+            format!("{mask:016x}"),
+            mask.count_ones().to_string(),
+        ]);
     }
     out.sections.push(Section::new(
         "Entries",
-        &["#", "voice id", "flags", "bits set"],
+        &["#", "voice id", "mask", "bits set"],
         rows,
         count as u64,
     ));
-    let (values, columns, bits) = fold_bits(&values, 64, MAX_BIT_COLUMNS);
-    out.bitmap = Some(GrayMap {
-        width: columns as u32,
-        height: bits as u32,
-        values,
-        legend: format!(
-            "x = {columns} segments over {count} entries, y = flag bit 63 (top) .. 0 (bottom); white means the bit was set in that segment"
-        ),
-    });
+
+    let facts = vec![
+        vec![
+            "layout".to_string(),
+            "16 + count*4 (ids) + count*8 (masks), no magic".to_string(),
+        ],
+        vec!["entries".to_string(), count.to_string()],
+        vec![
+            "id range".to_string(),
+            format!(
+                "{} .. {} in {} blocks",
+                ids.first().copied().unwrap_or(0),
+                ids.last().copied().unwrap_or(0),
+                runs.len()
+            ),
+        ],
+        vec![
+            "zero masks".to_string(),
+            format!("{zero_masks} entries set no bit"),
+        ],
+        vec![
+            "mask shape".to_string(),
+            "1..6 contiguous runs, anchored at bit 1 (semantics not decoded)".to_string(),
+        ],
+    ];
+    out.sections
+        .push(Section::new("Facts", &["item", "value"], facts, 5));
+
     out
 }
 

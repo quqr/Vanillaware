@@ -13,7 +13,7 @@ fn drg_lists_databases_and_commands() {
 }
 
 #[test]
-fn vs2_expands_flag_bitmap() {
+fn vs2_shows_id_blocks_and_bit_coverage() {
     let count = 3usize;
     let mut bytes = vec![0u8; 0x10 + count * 4 + count * 8];
     bytes[0..4].copy_from_slice(&(count as u32).to_le_bytes());
@@ -23,11 +23,22 @@ fn vs2_expands_flag_bitmap() {
     }
     bytes[0x10 + count * 4..0x10 + count * 4 + 8].copy_from_slice(&1u64.to_le_bytes());
     let projection = project(&bytes, "vs2").expect("vs2 must expose a content view");
-    let bitmap = projection.bitmap.expect("must produce a bitmap");
-    assert_eq!(bitmap.width, count as u32);
-    assert_eq!(bitmap.height, 64);
-    assert_eq!(bitmap.values[63 * count], 255);
-    assert_eq!(bitmap.values[63 * count + 1], 0);
+
+    assert!(projection.bitmap.is_none(), "the flag matrix is gone");
+    let titles: Vec<&str> = projection
+        .sections
+        .iter()
+        .map(|section| section.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Id blocks (largest first)", "Entries", "Facts"]);
+
+    let blocks = &projection.sections[0];
+    assert_eq!(blocks.rows[0][0], "1000..1002", "one contiguous block");
+
+    let series = projection.series.expect("bit coverage profile");
+    assert_eq!(series.points.len(), 64);
+    assert!((series.points[0] - 33.3).abs() < 0.1, "bit 0 set in 1 of 3");
+    assert!(series.points[1] == 0.0, "bits 1..63 stay dark");
 }
 
 #[test]
